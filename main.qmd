@@ -41,7 +41,7 @@ source("includes/packages.R")
 
 ## Introduction
 
-A hipótese das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD, do inglês *Developmental Origins of Health and Disease*) propõe que exposições em períodos críticos do desenvolvimento, como a gestação, influenciam a saúde ao longo da vida [@barker2007; @gluckman2008]. O estresse pré-natal é uma dessas exposições e está associado a maior risco de transtornos do neurodesenvolvimento, como o transtorno do espectro autista [@manzari2019]. O estudo de @maurer2025 investigou esse tema em camundongos: fêmeas prenhes foram submetidas a estresse por contenção, e os autores avaliaram os efeitos sobre o desenvolvimento do estriado dorsal e a função da placenta da prole. Os dados de RNA-Seq da placenta no dia embrionário 13 (E13) estão disponíveis no *Gene Expression Omnibus* (GEO) sob o número de acesso GSE287771 [@gse287771] e incluem 24 amostras, de fêmeas e machos, dos grupos controle e estresse.
+A hipótese das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD, do inglês *Developmental Origins of Health and Disease*) propõe que exposições em períodos críticos do desenvolvimento, como a gestação, influenciam a saúde ao longo da vida [@barker2007; @gluckman2008]. O estresse pré-natal é uma dessas exposições e está associado a maior risco de transtornos do neurodesenvolvimento, como o transtorno do espectro autista [@maurer2025]. O estudo de @maurer2025 investigou esse tema em camundongos: fêmeas prenhes foram submetidas a estresse por contenção, e os autores avaliaram os efeitos sobre o desenvolvimento do estriado dorsal e a função da placenta da prole. Os dados de RNA-Seq da placenta no dia embrionário 13 (E13) estão disponíveis no *Gene Expression Omnibus* (GEO) sob o número de acesso GSE287771 [@gse287771] e incluem 24 amostras, de fêmeas e machos, dos grupos controle e estresse.
 
 Neste trabalho, usamos esse conjunto de dados para validar, na prática, os conteúdos da disciplina de Bioinformática para DOHaD. O estudo é adequado a esse objetivo porque reúne uma exposição materna bem definida, um tecido central para a interface entre mãe e feto e um delineamento que permite avaliar diferenças entre os sexos. Ele também traz um desafio típico da área: como a exposição ocorre na mãe, a unidade experimental é a ninhada, e irmãos não podem ser tratados como réplicas independentes. A partir de dados públicos, percorremos as etapas de obtenção dos arquivos, validação das matrizes de contagem e de TPM, conferência dos metadados e definição da estratégia estatística, com código aberto e reprodutível.
 
@@ -72,9 +72,11 @@ if (!file.exists(paste0("data/raw/", geoAccessionNumber, "/", geoAccessionNumber
 # Fixamos o diretório de trabalho
 raw_dir <- paste0("data/raw/", geoAccessionNumber)
 
-# Criamos as variáveis de acdessar os arquivos
+# Nosso arquivo de contagens brutas (read count) naão normalizadas.
 counts <- read.csv(
   file.path(raw_dir, "GSE287771_Raw_Counts_All_Samples.csv.gz"), row.names = 1, check.names = FALSE)
+
+# Nosso arquivo de Transcript Per Million
 tpm <- read.csv(
   file.path(raw_dir, "GSE287771_TPM_All_Samples.csv.gz"), row.names = 1, check.names = FALSE)
 
@@ -112,7 +114,7 @@ stopifnot("Amostras não batem com o GEO" = setequal(rownames(meta), colnames(co
 meta <- meta[colnames(counts), ]
 
 # Qualidade por amostra; Ddx3y é um gene do cromossomo Y usado como controle de qualidade
-# nessa pipeline. O gene Ddx3y está presente em todos os machos, mas em nenhuma fêmea.
+# nessa pipeline. O gene Ddx3y é expresso em todos os machos, mas em nenhuma fêmea.
 # Se alguma anotação ficou errada, essa verificaçào irá mostrar.
 meta$reads_milhoes <- round(colSums(counts) / 1e6, 1)
 meta$genes         <- colSums(counts > 0)
@@ -135,6 +137,37 @@ knitr::kable(
   align = "lllrrr",
   format.args = list(big.mark = ".", decimal.mark = ",")
 )
+```
+
+A @fig-ddx3y mostra essa separação: o gene *Ddx3y*, do cromossomo Y, é expresso em todos os machos e em nenhuma fêmea.
+
+```{r}
+#| label: fig-ddx3y
+#| echo: false
+#| fig-cap: "TPM do gene *Ddx3y* em cada amostra, por sexo. A linha tracejada marca o limite de 1 TPM."
+#| fig-width: 9
+#| fig-height: 5
+
+# Mesmo limite usado na validação: acima de 1 TPM, o gene é considerado expresso
+ddx3y <- data.frame(
+  amostra  = factor(rownames(meta), levels = rev(sort(rownames(meta)))),
+  sexo     = factor(meta$sexo, levels = c("Female", "Male"), labels = c("Fêmeas", "Machos")),
+  tpm      = meta$ddx3y_tpm,
+  expressao = ifelse(meta$ddx3y_tpm > 1, "Expresso", "Não expresso")
+)
+
+ggplot(ddx3y, aes(tpm, amostra, colour = sexo)) +
+  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey50") +
+  geom_segment(aes(x = 0, xend = tpm, yend = amostra), linewidth = 0.8) +
+  geom_point(aes(shape = expressao), size = 3.5, stroke = 1.2, fill = "white") +
+  facet_wrap(~sexo, scales = "free_y") +
+  # Círculo cheio = gene expresso; círculo vazio = gene não expresso
+  scale_shape_manual(values = c("Expresso" = 19, "Não expresso" = 21)) +
+  scale_colour_manual(values = c("Fêmeas" = BIOAIQ_ORANGE, "Machos" = BIOAIQ_PURPLE),
+                      guide = "none") +
+  scale_x_continuous(limits = c(0, NA), expand = expansion(mult = c(0.04, 0.05))) +
+  labs(x = "Ddx3y (TPM)", y = "Amostra", shape = "Gene Ddx3y") +
+  theme_bioaiq(legend_position = "bottom")
 ```
 
 ## Methods
@@ -176,7 +209,358 @@ Como mostra a @tbl-ninhadas, são 24 amostras de 13 ninhadas (7 controle e 6 est
 
 A ninhada não pode entrar como efeito fixo junto com o tratamento, porque cada ninhada recebeu um único tratamento e os dois efeitos ficariam confundidos.
 
+### Filtro de genes de baixa expressão
+
+Genes com poucas contagens variam muito entre as amostras por ruído de contagem, o que atrapalha a PCA e a análise diferencial. Para escolher o limiar, comparamos a contagem média de cada gene com seu coeficiente de variação (CV, desvio padrão dividido pela média), usando contagens normalizadas pela profundidade de cada amostra.
+
+```{r}
+#| label: fig-baixa-expressao
+#| fig-cap: "Quanto menor a contagem, maior a variabilidade (CV) do gene. Linha preta: CV mediano. Linha tracejada: limiar de 10 contagens."
+#| fig-width: 9
+#| fig-height: 5.5
+
+# Regra do filtro: pelo menos 10 contagens em pelo menos n amostras,
+# em que n é o tamanho do menor grupo (sexo x tratamento)
+# Aqui usamos o limiar 10 para criar o efeito visual de segmentar onde os dados 
+# ficam com baixa qualidade. O modelo matemático mostra que o CV fica pior acima de
+# 10, mas aqui tem um caso de RNA ou DNA, ovo ou galinha, porque precisamos criar o gráfico
+# primeiro para ver onde o CV começa a ficar ruim. Depois que temos o valor, e ele é
+# 10, voltamos no código e colocamos o limiar <- 10, porque já vimos antes qeu depois disso
+# não nos interessa. E podemos, agora, anotar no gráfico onde visualmente faz sentido
+# segmentar o CV.
+# Assim, se interessado no futuro quiser saber "de onde veio esse 10?", já digo, veio 
+# do próprio gráfico e depois com o valor ajustamos o gráfico para ficar visualmente
+# interessante onde o limiar faz sentido.
+limiar <- 10
+menor_grupo <- min(table(meta$sexo, meta$tratamento))
+manter <- rowSums(counts >= limiar) >= menor_grupo
+
+# Contagens normalizadas pela profundidade, só para medir a variabilidade
+fatores <- DESeq2::estimateSizeFactorsForMatrix(as.matrix(counts))
+normalizadas <- sweep(as.matrix(counts), 2, fatores, "/")
+
+variabilidade <- data.frame(
+  media = rowMeans(normalizadas),
+  cv    = apply(normalizadas, 1, sd) / rowMeans(normalizadas),
+  filtro = factor(ifelse(manter, "Mantido", "Removido"), levels = c("Mantido", "Removido"))
+)
+
+# CV mediano em faixas de expressão
+faixa <- cut(log10(variabilidade$media), breaks = 40)
+tendencia <- data.frame(
+  media = 10^tapply(log10(variabilidade$media), faixa, median),
+  cv    = tapply(variabilidade$cv, faixa, median),
+  n     = as.vector(table(faixa))
+)
+tendencia <- subset(tendencia, n >= 20)
+
+# Sorteamos a ordem dos pontos para um grupo não esconder o outro
+set.seed(1)
+ggplot(variabilidade[sample(nrow(variabilidade)), ], aes(media, cv)) +
+  geom_point(aes(colour = filtro), size = 0.7, alpha = 0.35) +
+  geom_line(data = tendencia, linewidth = 1.1, color = BIOAIQ_GREEN) +
+  geom_vline(xintercept = limiar, linetype = "dashed", linewidth = 0.8) +
+  scale_x_log10(breaks = c(1, 10, 100, 1000, 10000, 100000),
+                labels = c("1", "10", "100", "1.000", "10.000", "100.000")) +
+  scale_y_log10(breaks = c(0.05, 0.1, 0.2, 0.5, 1, 2, 5),
+                labels = c("5%", "10%", "20%", "50%", "100%", "200%", "500%")) +
+  scale_colour_manual(values = c(Mantido = BIOAIQ_PURPLE, Removido = BIOAIQ_ORANGE)) +
+  guides(colour = guide_legend(override.aes = list(size = 3, alpha = 1))) +
+  labs(x = "Contagem média normalizada (escala log)", y = "CV (escala log)", colour = "Gene") +
+  theme_bioaiq(legend_position = "bottom")
+```
+
+A @fig-baixa-expressao mostra que a variabilidade diminui de forma contínua com a expressão, sem um ponto de corte natural. Abaixo de 10 contagens, o CV mediano fica acima de 50% e, na faixa mais baixa, muitas amostras têm contagem zero. Por isso, mantivemos os genes com **pelo menos `r limiar` contagens em pelo menos `r menor_grupo` amostras**, o tamanho do menor grupo. Restaram `r format(sum(manter), big.mark = ".", decimal.mark = ",")` dos `r format(length(manter), big.mark = ".", decimal.mark = ",")` genes (`r format(sum(!manter), big.mark = ".", decimal.mark = ",")` removidos).
+
+O filtro usa as contagens brutas de cada amostra, e a linha tracejada está na escala da média. Por isso, a separação entre genes mantidos e removidos não segue exatamente a linha.
+
 ## Results
+
+### Análise de componentes principais (PCA)
+
+A PCA usa os `r format(sum(manter), big.mark = ".", decimal.mark = ",")` genes que passaram pelo filtro. Aplicamos a transformação VST do DESeq2 com `blind = TRUE`, ou seja, sem informar os grupos ao modelo, e calculamos os componentes com os 500 genes mais variáveis. A @fig-pca-variancia mostra que os dois primeiros componentes concentram a maior parte da variância.
+
+```{r}
+#| label: pca
+#| message: false
+
+# Iniciamos criando a instancia do DESEq2 que usaremos nas análises seguines.
+# Mantemos o mesmo desenho de experimento: sexo por tratamento
+dds <- DESeq2::DESeqDataSetFromMatrix(
+  countData = as.matrix(counts[manter, ]),
+  colData   = data.frame(meta, stringsAsFactors = TRUE),
+  design    = ~ sexo + tratamento
+)
+vst_exp <- SummarizedExperiment::assay(DESeq2::vst(dds, blind = TRUE))
+
+# 500 genes mais variáveis. filtramos isso pelo 1:500 no retorno da função order
+# que retorna um array e fazemos 1:500 (só nos interessa do 1 ao 500)
+mais_variaveis <- order(apply(vst_exp, 1, var), decreasing = TRUE)[1:500]
+pca <- prcomp(t(vst_exp[mais_variaveis, ]))
+
+# A fórmula da Variancia é: var = (sdev)^2, ou seja, desvio padrão ao quadrado.
+# Mas há que ter cuidado pois, na linha imediatametne acima, a variável pca
+# foi criada com prcomp (sigla de Principal Component). E a prcomp retorna o desvio padrão
+# de cada componente principal. Logo, para ter a variáncia precisamos de Var=sdev^2.
+# aqui vamos ter a proporção de cada componente sobre o variancia total, por isso o sum também.
+# Por fim, só multiplicxar por 100 para ter em percentual.
+# E onde será usado? No label do PCx(y%) nos gráficos de PC abaixo.
+variancia <- 100 * pca$sdev^2 / sum(pca$sdev^2)
+rotulo_pc <- function(i) {
+  paste0("PC", i, " (", format(round(variancia[i], 1), decimal.mark = ",", nsmall = 1, trim = TRUE), "%)")
+}
+
+pca_df <- data.frame(meta, pca$x[, 1:4], amostra = rownames(meta))
+pca_df$sexo <- factor(pca_df$sexo, levels = c("Female", "Male"), labels = c("Fêmea", "Macho"))
+pca_df$tratamento <- factor(pca_df$tratamento, levels = c("Ctrl", "Stress"),
+                            labels = c("Controle", "Estresse"))
+
+# Aqui é definida função grafico_pca porque usaremos multiplas vezes o mesmo bloco.
+# Iremos comparar o componente 1 com o 2 e o 3 com o 4. Lembrando que cada componete é um 
+# componete da PCA.
+grafico_pca <- function(x, y) {
+  ggplot(pca_df, aes(.data[[paste0("PC", x)]], .data[[paste0("PC", y)]])) +
+    geom_hline(yintercept = 0, colour = "grey80") +
+    geom_vline(xintercept = 0, colour = "grey80") +
+    geom_point(aes(fill = tratamento, shape = sexo), size = 4) +
+    ggrepel::geom_text_repel(aes(label = amostra), size = 3.5, seed = 1,
+                             box.padding = 0.6, point.padding = 0.4, max.overlaps = Inf) +
+    scale_shape_manual(values = c("Fêmea" = 21, "Macho" = 24)) +
+    scale_fill_manual(values = c(Controle = BIOAIQ_BLUE, Estresse = BIOAIQ_GREEN)) +
+    guides(fill = guide_legend(override.aes = list(shape = 21))) +
+    labs(x = rotulo_pc(x), y = rotulo_pc(y), fill = "Tratamento", shape = "Sexo") +
+    theme_bioaiq(legend_position = "bottom")
+}
+```
+
+```{r}
+#| label: fig-pca-variancia
+#| echo: false
+#| fig-cap: "Porcentagem da variância explicada pelos dez primeiros componentes."
+#| fig-width: 8
+#| fig-height: 4
+
+# E antes de começar na PCA, vamos ver como se comporta a variáncia.
+# Esse plot mostra como os componentes se distribuiem em % de variancia.
+# E outra  pegadinha para quem le o código no futuro: 1:10
+# O número mágico 10, porque usamos os componente 1 a 10, e não 1 a 20, ou 1 a 30
+# A técnica com maior acuidade e menor custo computacional/matemático: olhômetro!
+# Um plot com 20 componentes, ou 30 componentes, irá mostrar muitas barrinhas chegando a 
+# 1, mas nunca 1%. Nesse gráfico, especial, com o valor 13 chegamos a 1% de variancia.
+# Faz sentido? Nenhum. Olhando o gráfico com maior cuidado, podemos ver que há três saltos
+# de importancia, sendo eles:
+#  - salto 1: componente 2: Nesse salto os componenets 1 e 2 distoam dos demais
+#  - salto 2: componente 5: Nesse salto, o componente 6 mostra já um novo comportamento
+#  - salto 3: componente 10: nesse salto, o componente 11 mostra novo comportamento.
+# Mas aqui o comportamento é: entre os componentes eles variam a ponto de serem próximos.
+# Onde essa proximidade é interrompida é um salto. 
+# Mas dó pra nao ser empírico e usar métodos formais e matemáticos? Sim, e existem para
+# justamente isso. Mas a estatistica é uma ciência que é fundamentada em um palavra chamada
+# pressupostos. Logo sem os pressupostos, os métodos, digamos formais, não se apresentam.
+# Exemplo de método formal: 
+#    Análise paralela: no R via pacotes fa:parallel ou psych (suspeito esse! :-D). 
+#      Ele considera um componente se estiver no percentil 95 (os saltos já dizem isso)
+#    Critério de Kaiser: somente em matrizes de correlaçào (dados padronizados com média 
+#      0 e variância 1).
+# Entre outros que...se você olhar no plot responde bem mais rápido!
+# E se eu precisar automatizar isso, muito simples, use métodos automáticos para isso que
+# passaram por métodos formais. 
+# E o mais importante, uma vez que rodei o gráfico com 1:30 e 1:20, é fácil colocar no
+# plot 1:10 e pronto! Só dificulta para quem vai ver no futuro. Mas penso que a tese
+# está bem explicada nesse comentário.
+# E para nao restar dúvidas, vamos fixar esse limite:
+componente_maximo_pca <- 10
+
+ggplot(data.frame(pc = factor(1:componente_maximo_pca), v = variancia[1:componente_maximo_pca]), aes(pc, v)) +
+  geom_col(fill = BIOAIQ_PURPLE, width = 0.7) +
+  geom_text(aes(label = paste0(format(round(v, 1), decimal.mark = ","), "%")), vjust = -0.5, color=BIOAIQ_GREEN) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+  labs(x = "Componente principal", y = "Variância explicada (%)") +
+  theme_bioaiq()
+```
+
+```{r}
+#| label: fig-pca-12
+#| echo: false
+#| fig-cap: "PC1 e PC2. A cor indica o tratamento e a forma indica o sexo."
+#| fig-width: 9
+#| fig-height: 6.5
+
+# Vamos chamar a função previamente criada para comparar o componente 1 com o 2
+grafico_pca(1, 2)
+```
+
+```{r}
+#| label: fig-pca-34
+#| echo: false
+#| fig-cap: "PC3 e PC4. A cor indica o tratamento e a forma indica o sexo."
+#| fig-width: 9
+#| fig-height: 6.5
+
+# Vamos chamar a função previamente criada para comparar o componente 3 com o 4
+grafico_pca(3, 4)
+```
+
+A @fig-pca-genes mostra os genes que mais influenciam cada um dos dez primeiros componentes. A cor indica o peso (*loading*) do gene: quanto mais intensa, maior a influência. Roxo e laranja indicam sentidos opostos: amostras com maior expressão de um gene roxo tendem a valores positivos no componente, e as de um gene laranja, a valores negativos. Os pontos marcam os cinco genes de maior peso em cada componente, e um mesmo gene pode influenciar vários. As dez primeiras linhas são os marcadores de decídua (*Prl8a2* a *Htra3*) e de saco vitelino (*Afp* a *Amn*) usados na @fig-pca-fatores, mesmo quando não estão entre os cinco de maior peso.
+
+```{r}
+#| label: fig-pca-genes
+#| echo: false
+#| message: false
+#| fig-cap: "Peso (loading) dos genes nos dez primeiros componentes. O ponto marca os cinco genes de maior peso em cada componente."
+#| fig-width: 9
+#| fig-height: 12
+
+# Temos uma PCA, sabemos quais os componentes estão contribuindo mais com a variabilidade
+# Mas, em termos biológicos, e em especial por estarmos no PPG Bioquímica da UFRGS, 
+# queremos saber quais genes de nossa amostra mais contribuem com os componentes da PCA, 
+# porque a partir dos genes podemos traçar todos os caminhos seguintes que nos levarão
+# processos metabólicos e, em um viés DOHaD, os impactos no desenvolvimento.
+
+# pca vem de prcomp, logo o atributo rotation será uma matriz de "loadings" (autovetores)
+# onde:
+#    linha --> variável original
+#    coluna --> componente da PCA
+#    valor --> o quanto cada variável contribui com aquele componente
+pesos <- pca$rotation[, 1:componente_maximo_pca]
+
+# Aqui chegamos em um ponto de limiar que um valor arbitrário pode definir toda uma estratégia
+# E a nuance do "arbitrário" é pesquisador dependente. Escolhemos 5 genes que mais contribuem
+# com cada componente. Poderiamos ter escolho 7, 10, ou 50. o GSEA (Enriquecimento funcional)
+# usa 50 genes no top ranked e esse valor é 50 abritrário para o GSEA. Quando a biologia
+# encontra a matemática, a formalidade estrita da matemática impera sobre a modalidade casual
+# da biologia. Para a biologia, tanto faz ser 1, 0, 183938. Mas a matémática precisa de dados
+# mais precisos. Mas, além, precisamente a estatisitca precisa, pois vários pressupostos e
+# testes estatisticos não estáo preparados para a casualidade da estatistica.
+# E aqui uma nota minha (Lincolm Aguiar), a matemática é só uma linguagem, limitada, de como
+# descrevemos a formoa como vemos o universo. E como linguagem limitada, no final é sempre 
+# sobre uma soma ou subtraçao e só. Divagações a parte, vamos usar nossa licença poetica de
+# pesquisadores em biosciencias para fixar em 5 o número de genes de interesse de nossa
+# validação. Poderiamos fixar 0, 19, 281733, mas queremos 5, ou ano que vem podemos querer 7,
+# temos licença poética para isso resguardados pela dúvida inerente da estatistica, 
+# fundamentada na limitação reducionista da matemática.
+# Cinco genes de maior peso (positivo ou negativo) em cada componente.
+top_por_pc <- apply(abs(pesos), 2, function(p) rownames(pesos)[order(p, decreasing = TRUE)[1:5]])
+genes_top <- unique(as.vector(top_por_pc))
+
+# Marcadores de tecido, usados também nos escores do gráfico fig-pca-fatores.
+# Todos estão entre os 20 genes de maior peso do PC1 (decídua) ou do PC2 (saco vitelino).
+marcadores <- list(
+  "Decídua" = c(
+    Prl8a2 = "ENSMUSG00000018259",
+    Dcn    = "ENSMUSG00000019929",
+    Des    = "ENSMUSG00000026208",
+    A2m    = "ENSMUSG00000030111",
+    Htra3  = "ENSMUSG00000029096"),
+  "Saco vitelino" = c(
+    Afp    = "ENSMUSG00000054932",
+    Apoa4  = "ENSMUSG00000032080",
+    Ttr    = "ENSMUSG00000061808",
+    Cubn   = "ENSMUSG00000026726",
+    Amn    = "ENSMUSG00000021278")
+)
+
+# O gráfico mostra os marcadores e os demais genes de maior peso
+genes_grafico <- unique(c(unlist(marcadores, use.names = FALSE), genes_top))
+
+# Recapilando...
+# Estamos lidando com a PCA, queremos aferir a qualidade dos componenbtes dela
+# Temos os componentes principais
+# Cada componente principal tem uma lista dos genes e como eles contribuem com a variancia
+# A PCA foi gerada a partir do counts (que é uma matriz em que cada linha é uma anotação
+#   de um gene por cada amostra lida): counts[1, ]
+#   Exemplo:
+#                        N1_12 N2_4   N3_16 N4_1 N5_11 ...R8_3  R9_12
+#     ENSMUSG00000000001 15365 11820  9326  6793 7471  ...8626  7544
+#   O nome ENSMUSG00000000001 é o nome do gene de acordo com o banco Ensembl
+# E podemos obter detalhes do nome do gene:
+#   ENS = Ensembl
+#   MUS = camundongo (Mus musculus)
+#   G = gene, T de Transcript (no arquivo TPM ENSMUST00000000001)
+#   00000000001 número do gene
+
+# Nome do gene a partir do ID do Ensembl; sem nome conhecido, mantemos o ID
+nomes <- AnnotationDbi::mapIds(org.Mm.eg.db::org.Mm.eg.db, keys = genes_grafico, column = "SYMBOL", keytype = "ENSEMBL")
+nomes <- make.unique(ifelse(is.na(nomes), genes_grafico, nomes))
+
+pesos_df <- data.frame(
+  # No topo, os marcadores; depois, os demais genes na ordem dos componentes
+  gene  = factor(rep(nomes, times = ncol(pesos)), levels = rev(nomes)),
+  pc    = factor(rep(colnames(pesos), each = length(genes_grafico)), levels = colnames(pesos)),
+  peso  = as.vector(pesos[genes_grafico, ]),
+  top   = as.vector(sapply(colnames(pesos), function(p) genes_grafico %in% top_por_pc[, p]))
+)
+
+# Usaremos um heatmap para vrificamos como cada gene (top 5, e somos preciso nisso!) 
+# contribui com os componentes da PCA
+# Assim, cada linha é um fator, e cada coluna, um componente. Quanto mais escuro o roxo, 
+# mais o fator explica do componente.
+ggplot(pesos_df, aes(pc, gene, fill = peso)) +
+  geom_tile(colour = "white", linewidth = 0.6) +
+  geom_point(data = subset(pesos_df, top), size = 1.8, show.legend = FALSE,  color = BIOAIQ_GREEN) +
+  scale_fill_gradient2(low = BIOAIQ_ORANGE, mid = "grey95", high = BIOAIQ_PURPLE, midpoint = 0,
+                       limits = c(-1, 1) * max(abs(pesos_df$peso))) +
+  labs(x = "Componente principal", y = "Gene", fill = "Peso") +
+  theme_bioaiq() +
+  theme(panel.grid.major = element_blank(), axis.text.y = element_text(face = "italic"))
+```
+
+#### O que explica cada componente
+
+Para interpretar os componentes, medimos quanto da variação de cada um é explicada por sexo, tratamento, ninhada e profundidade de sequenciamento. Também calculamos dois escores de composição do tecido, a partir de genes marcadores: decídua, o tecido materno (*Prl8a2*, *Dcn*, *Des*, *A2m* e *Htra3*), e saco vitelino (*Afp*, *Apoa4*, *Ttr*, *Cubn* e *Amn*). São os mesmos marcadores das dez primeiras linhas da @fig-pca-genes. Como foram escolhidos entre os 20 genes de maior peso do PC1 ou do PC2, os escores ajudam a interpretar os componentes, mas não são uma confirmação independente.
+
+```{r}
+#| label: fig-pca-fatores
+#| echo: false
+#| fig-cap: "Quanto cada fator explica de cada componente (R2 ajustado, em porcentagem). Quanto mais escuro, maior a parcela explicada."
+#| fig-width: 9
+#| fig-height: 5
+
+# Escore: média dos marcadores, cada um padronizado entre as amostras
+escore <- function(genes) colMeans(t(scale(t(vst_exp[genes, ]))))
+
+fatores_pca <- list(
+  "Sexo"                      = meta$sexo,
+  "Tratamento"                = meta$tratamento,
+  "Ninhada"                   = meta$ninhada,
+  "Profundidade (log reads)"  = log10(colSums(counts)),
+  "Escore de decídua"         = escore(marcadores[["Decídua"]]),
+  "Escore de saco vitelino"   = escore(marcadores[["Saco vitelino"]])
+)
+
+r2_ajustado <- function(pc, fator) max(0, summary(lm(pc ~ fator))$adj.r.squared)
+tabela_pca <- sapply(1:4, function(i) {
+  sapply(fatores_pca, function(f) 100 * r2_ajustado(pca$x[, i], f))
+})
+
+fatores_df <- data.frame(
+  fator = factor(rep(names(fatores_pca), times = 4), levels = rev(names(fatores_pca))),
+  pc    = factor(rep(rotulo_pc(1:4), each = length(fatores_pca)), levels = rotulo_pc(1:4)),
+  r2    = as.vector(tabela_pca)
+)
+
+ggplot(fatores_df, aes(pc, fator, fill = r2)) +
+  geom_tile(colour = "white", linewidth = 1) +
+  # Texto branco nas células escuras, para manter a leitura
+  geom_text(aes(label = paste0(round(r2), "%"), colour = r2 > 50), size = 5, show.legend = FALSE) +
+  scale_colour_manual(values = c("TRUE" = "white", "FALSE" = "black")) +
+  scale_fill_gradient(low = "grey95", high = BIOAIQ_PURPLE, limits = c(0, 100)) +
+  labs(x = "Componente (variância explicada)", y = NULL, fill = "Explicado (%)") +
+  theme_bioaiq() +
+  theme(panel.grid.major = element_blank())
+```
+
+**PC1: quantidade de decídua.** O PC1 acompanha quase perfeitamente o escore de decídua (@fig-pca-fatores). As amostras `R7_1`, `R8_2` e, em menor grau, `N3_16` ficam afastadas das demais (@fig-pca-12) porque têm baixa expressão dos marcadores de decídua. As amostras incluem a decídua [@maurer2025], e uma explicação possível é que essas três tenham recebido menos tecido materno na dissecção, que o artigo não descreve. Também não podemos descartar uma diferença biológica no tamanho da decídua. A pequena associação com o sexo vem do fato de as três serem fêmeas.
+
+**PC2: provável presença de saco vitelino.** O PC2 acompanha o escore de saco vitelino, uma membrana fetal vizinha da placenta. O artigo não menciona esse tecido, portanto essa é uma inferência a partir da expressão gênica. `N1_4` e `N2_4` têm os valores mais altos. Esse componente não se relaciona com sexo ou tratamento.
+
+**PC3: diferença entre ninhadas.** O PC3 (@fig-pca-34) separa as quatro amostras das ninhadas `N1` e `N2`, que também estão entre as mais sequenciadas (36 a 43 milhões de reads). Um lote de processamento é pouco provável, porque os autores informam que todas as amostras foram processadas juntas em cada ensaio [@maurer2025, seção 2.1]. Os tecidos, porém, foram coletados ao longo do tempo, então a diferença pode vir da data de coleta, que não foi informada, da profundidade de sequenciamento ou das próprias ninhadas. Como as duas são do grupo controle, parte da associação entre PC3 e tratamento pode não ser efeito do estresse.
+
+**PC4:** explica pouca variância e se associa principalmente à ninhada, sem relação com sexo ou tratamento.
+
+**Agrupamento.** As amostras não se agrupam por tratamento nem por sexo nos dois primeiros componentes, que somam `r format(round(sum(variancia[1:2])), decimal.mark = ",")`% da variância. A maior fonte de variação é a composição do tecido, e não a exposição ao estresse. Isso não significa que o estresse não tenha efeito, e sim que ele é menor do que essa variação.
+
+**Amostras discrepantes.** Nenhuma amostra foi excluída. `R7_1`, `R8_2` e `N3_16` se afastam por uma razão plausível, a menor quantidade de decídua, e têm profundidade e número de genes detectados semelhantes aos das demais (@tbl-amostras). As três são fêmeas, então a composição do tecido deve ser considerada na análise diferencial, principalmente no contraste entre fêmeas. A diferença das ninhadas `N1` e `N2` no PC3 também merece atenção.
 
 ## Session information
 

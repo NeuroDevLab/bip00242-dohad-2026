@@ -36,7 +36,8 @@ lapply(
     "GEOquery",
     "DESeq2", 
     "edgeR",
-    "EnhancedVolcano"
+    "EnhancedVolcano",
+    "org.Mm.eg.db"
   ),
   FUN = function(x) {
     if (!require(x, character.only = TRUE)) {

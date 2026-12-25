@@ -42,6 +42,7 @@ jobs:
             bioc::DESeq2
             bioc::edgeR
             bioc::EnhancedVolcano
+            bioc::org.Mm.eg.db
             github::BioAIQ/r-themes-by-bioaiq
       - name: Render report
         run: |
