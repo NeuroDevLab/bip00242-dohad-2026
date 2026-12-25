@@ -60,7 +60,26 @@ div.sourceCode
 @media screen {
 pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
 }
-</style>
+
+div.csl-bib-body { }
+div.csl-entry {
+clear: both;
+}
+.hanging-indent div.csl-entry {
+margin-left:2em;
+text-indent:-2em;
+}
+div.csl-left-margin {
+min-width:2em;
+float:left;
+}
+div.csl-right-inline {
+margin-left:2em;
+padding-left:1em;
+}
+div.csl-indent {
+margin-left: 2em;
+}</style>
 
 
 <script>/*!
@@ -2220,6 +2239,7 @@ vertical-align: -.125em;
   </ul></li>
   <li><a href="#results" id="toc-results" class="nav-link" data-scroll-target="#results">Results</a></li>
   <li><a href="#session-information" id="toc-session-information" class="nav-link" data-scroll-target="#session-information">Session information</a></li>
+  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references">References</a></li>
   </ul>
 </nav>
 </div>
@@ -2267,7 +2287,7 @@ vertical-align: -.125em;
 
 <section id="introduction" class="level2">
 <h2 class="anchored" data-anchor-id="introduction">Introduction</h2>
-<p>A hipótese das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD, do inglês <em>Developmental Origins of Health and Disease</em>) propõe que exposições em períodos críticos do desenvolvimento, como a gestação, influenciam a saúde ao longo da vida. O estresse pré-natal é uma dessas exposições e está associado a maior risco de transtornos do neurodesenvolvimento, como o transtorno do espectro autista. O estudo de Maurer et al. (<a href="https://doi.org/10.1016/j.jpsychires.2024.12.048">2025</a>) investigou esse tema em camundongos: fêmeas prenhes foram submetidas a estresse por contenção, e os autores avaliaram os efeitos sobre o desenvolvimento do estriado dorsal e a função da placenta da prole. Os dados de RNA-Seq da placenta no dia embrionário 13 (E13) estão disponíveis no <em>Gene Expression Omnibus</em> (GEO) sob o número de acesso <a href="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE287771">GSE287771</a> e incluem 24 amostras, de fêmeas e machos, dos grupos controle e estresse.</p>
+<p>A hipótese das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD, do inglês <em>Developmental Origins of Health and Disease</em>) propõe que exposições em períodos críticos do desenvolvimento, como a gestação, influenciam a saúde ao longo da vida <span class="citation" data-cites="barker2007 gluckman2008">(<a href="#ref-barker2007" role="doc-biblioref">Barker 2007</a>; <a href="#ref-gluckman2008" role="doc-biblioref">Gluckman et al. 2008</a>)</span>. O estresse pré-natal é uma dessas exposições e está associado a maior risco de transtornos do neurodesenvolvimento, como o transtorno do espectro autista <span class="citation" data-cites="manzari2019">(<a href="#ref-manzari2019" role="doc-biblioref"><strong>manzari2019?</strong></a>)</span>. O estudo de <span class="citation" data-cites="maurer2025">Maurer et al. (<a href="#ref-maurer2025" role="doc-biblioref">2025b</a>)</span> investigou esse tema em camundongos: fêmeas prenhes foram submetidas a estresse por contenção, e os autores avaliaram os efeitos sobre o desenvolvimento do estriado dorsal e a função da placenta da prole. Os dados de RNA-Seq da placenta no dia embrionário 13 (E13) estão disponíveis no <em>Gene Expression Omnibus</em> (GEO) sob o número de acesso GSE287771 <span class="citation" data-cites="gse287771">(<a href="#ref-gse287771" role="doc-biblioref">Maurer et al. 2025a</a>)</span> e incluem 24 amostras, de fêmeas e machos, dos grupos controle e estresse.</p>
 <p>Neste trabalho, usamos esse conjunto de dados para validar, na prática, os conteúdos da disciplina de Bioinformática para DOHaD. O estudo é adequado a esse objetivo porque reúne uma exposição materna bem definida, um tecido central para a interface entre mãe e feto e um delineamento que permite avaliar diferenças entre os sexos. Ele também traz um desafio típico da área: como a exposição ocorre na mãe, a unidade experimental é a ninhada, e irmãos não podem ser tratados como réplicas independentes. A partir de dados públicos, percorremos as etapas de obtenção dos arquivos, validação das matrizes de contagem e de TPM, conferência dos metadados e definição da estratégia estatística, com código aberto e reprodutível.</p>
 </section>
 <section id="data" class="level2">
@@ -2576,7 +2596,7 @@ Tabela 1: Amostras do GSE287771: sexo, tratamento e controle de qualidade.
 <section id="unidade-experimental-e-ninhada" class="level3">
 <h3 class="anchored" data-anchor-id="unidade-experimental-e-ninhada">Unidade experimental e ninhada</h3>
 <p>A exposição ao estresse foi aplicada à mãe. Por isso, a unidade experimental é a ninhada (mãe), e não o feto: irmãos compartilham a mesma exposição e não são réplicas independentes.</p>
-<p>O GEO não informa a ninhada de cada amostra. Inferimos a ninhada pelo prefixo do nome da biblioteca (por exemplo, <code>N1_12</code> e <code>N1_4</code> seriam irmãos da ninhada <code>N1</code>). Essa leitura é compatível com o artigo original (PMID 39809011), que descreve 6 ninhadas independentes por condição e sexo, mas os autores não explicam a nomenclatura.</p>
+<p>O GEO não informa a ninhada de cada amostra. Inferimos a ninhada pelo prefixo do nome da biblioteca (por exemplo, <code>N1_12</code> e <code>N1_4</code> seriam irmãos da ninhada <code>N1</code>). Essa leitura é compatível com o artigo original <span class="citation" data-cites="maurer2025">(<a href="#ref-maurer2025" role="doc-biblioref">Maurer et al. 2025b</a>)</span>, que descreve 6 ninhadas independentes por condição e sexo, mas os autores não explicam a nomenclatura.</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Código</summary>
@@ -2772,6 +2792,23 @@ loaded via a namespace (and not attached):
 [52] hms_1.1.4           evaluate_1.0.5      knitr_1.53         
 [55] rlang_1.3.0         Rcpp_1.1.2          glue_1.8.1         
 [58] xml2_1.6.0          jsonlite_2.1.0      R6_2.6.1           </code></pre>
+</div>
+</div>
+</section>
+<section id="references" class="level2">
+<h2 class="anchored" data-anchor-id="references">References</h2>
+<div id="refs" class="references csl-bib-body hanging-indent" role="list">
+<div id="ref-barker2007" class="csl-entry" role="listitem">
+Barker, D. J. P. 2007. <span>«The origins of the developmental origins theory»</span>. <em>Journal of Internal Medicine</em> 261 (5): 412–17. <a href="https://doi.org/10.1111/j.1365-2796.2007.01809.x">https://doi.org/10.1111/j.1365-2796.2007.01809.x</a>.
+</div>
+<div id="ref-gluckman2008" class="csl-entry" role="listitem">
+Gluckman, Peter D., Mark A. Hanson, Cyrus Cooper, e Kent L. Thornburg. 2008. <span>«Effect of in utero and early-life conditions on adult health and disease»</span>. <em>New England Journal of Medicine</em> 359 (1): 61–73. <a href="https://doi.org/10.1056/NEJMra0708473">https://doi.org/10.1056/NEJMra0708473</a>.
+</div>
+<div id="ref-gse287771" class="csl-entry" role="listitem">
+Maurer, Sara V., Benjamin W. Q. Hing, Stephanie Lussier, et al. 2025a. <em><span>GSE287771</span>: Prenatal stress alters mouse offspring dorsal striatal development and placental function in sex-specific ways</em>. Gene Expression Omnibus (GEO), NCBI. <a href="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE287771">https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE287771</a>.
+</div>
+<div id="ref-maurer2025" class="csl-entry" role="listitem">
+Maurer, Sara V., Benjamin W. Q. Hing, Stephanie Lussier, et al. 2025b. <span>«Prenatal stress alters mouse offspring dorsal striatal development and placental function in sex-specific ways»</span>. <em>Journal of Psychiatric Research</em> 182: 149–60. <a href="https://doi.org/10.1016/j.jpsychires.2024.12.048">https://doi.org/10.1016/j.jpsychires.2024.12.048</a>.
 </div>
 </div>
 </section>

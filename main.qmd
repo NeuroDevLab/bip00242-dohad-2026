@@ -24,6 +24,7 @@ knitr:
   opts_chunk:
     dev.args:
       type: cairo
+bibliography: references.bib
 editor: visual
 ---
 
@@ -40,7 +41,7 @@ source("includes/packages.R")
 
 ## Introduction
 
-A hipótese das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD, do inglês *Developmental Origins of Health and Disease*) propõe que exposições em períodos críticos do desenvolvimento, como a gestação, influenciam a saúde ao longo da vida. O estresse pré-natal é uma dessas exposições e está associado a maior risco de transtornos do neurodesenvolvimento, como o transtorno do espectro autista. O estudo de Maurer et al. ([2025](https://doi.org/10.1016/j.jpsychires.2024.12.048)) investigou esse tema em camundongos: fêmeas prenhes foram submetidas a estresse por contenção, e os autores avaliaram os efeitos sobre o desenvolvimento do estriado dorsal e a função da placenta da prole. Os dados de RNA-Seq da placenta no dia embrionário 13 (E13) estão disponíveis no *Gene Expression Omnibus* (GEO) sob o número de acesso [GSE287771](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE287771) e incluem 24 amostras, de fêmeas e machos, dos grupos controle e estresse.
+A hipótese das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD, do inglês *Developmental Origins of Health and Disease*) propõe que exposições em períodos críticos do desenvolvimento, como a gestação, influenciam a saúde ao longo da vida [@barker2007; @gluckman2008]. O estresse pré-natal é uma dessas exposições e está associado a maior risco de transtornos do neurodesenvolvimento, como o transtorno do espectro autista [@manzari2019]. O estudo de @maurer2025 investigou esse tema em camundongos: fêmeas prenhes foram submetidas a estresse por contenção, e os autores avaliaram os efeitos sobre o desenvolvimento do estriado dorsal e a função da placenta da prole. Os dados de RNA-Seq da placenta no dia embrionário 13 (E13) estão disponíveis no *Gene Expression Omnibus* (GEO) sob o número de acesso GSE287771 [@gse287771] e incluem 24 amostras, de fêmeas e machos, dos grupos controle e estresse.
 
 Neste trabalho, usamos esse conjunto de dados para validar, na prática, os conteúdos da disciplina de Bioinformática para DOHaD. O estudo é adequado a esse objetivo porque reúne uma exposição materna bem definida, um tecido central para a interface entre mãe e feto e um delineamento que permite avaliar diferenças entre os sexos. Ele também traz um desafio típico da área: como a exposição ocorre na mãe, a unidade experimental é a ninhada, e irmãos não podem ser tratados como réplicas independentes. A partir de dados públicos, percorremos as etapas de obtenção dos arquivos, validação das matrizes de contagem e de TPM, conferência dos metadados e definição da estratégia estatística, com código aberto e reprodutível.
 
@@ -142,7 +143,7 @@ knitr::kable(
 
 A exposição ao estresse foi aplicada à mãe. Por isso, a unidade experimental é a ninhada (mãe), e não o feto: irmãos compartilham a mesma exposição e não são réplicas independentes.
 
-O GEO não informa a ninhada de cada amostra. Inferimos a ninhada pelo prefixo do nome da biblioteca (por exemplo, `N1_12` e `N1_4` seriam irmãos da ninhada `N1`). Essa leitura é compatível com o artigo original (PMID 39809011), que descreve 6 ninhadas independentes por condição e sexo, mas os autores não explicam a nomenclatura.
+O GEO não informa a ninhada de cada amostra. Inferimos a ninhada pelo prefixo do nome da biblioteca (por exemplo, `N1_12` e `N1_4` seriam irmãos da ninhada `N1`). Essa leitura é compatível com o artigo original [@maurer2025], que descreve 6 ninhadas independentes por condição e sexo, mas os autores não explicam a nomenclatura.
 
 ```{r}
 #| label: tbl-ninhadas
@@ -183,3 +184,8 @@ A ninhada não pode entrar como efeito fixo junto com o tratamento, porque cada 
 #| label: session-info
 sessionInfo()
 ```
+
+## References
+
+::: {#refs}
+:::
