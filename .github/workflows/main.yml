@@ -19,7 +19,7 @@ jobs:
     # R, Quarto and all packages come from this image, built from docker/Dockerfile.
     # Rebuild and publish it whenever includes/packages.R or the Dockerfile changes.
     container:
-      image: ghcr.io/bioaiq/quarto-r-runtime:1.0.0
+      image: ghcr.io/neurodevlab/quarto-r-runtime:1.0.0
     steps:
       - name: Checkout
         uses: actions/checkout@v7
