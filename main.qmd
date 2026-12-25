@@ -89,6 +89,7 @@ Vamos validar os dados
 
 ```{r}
 #| label: validate-geo
+#| echo: false
 #| message: false
 
 # Aqui colocamos um conjuto de validações que precisam ser verdaderias para que possamos
@@ -181,6 +182,7 @@ O GEO não informa a ninhada de cada amostra. Inferimos a ninhada pelo prefixo d
 
 ```{r}
 #| label: tbl-ninhadas
+#| echo: false
 #| tbl-cap: "Amostras por ninhada, sexo e tratamento."
 
 # A ninhada é o prefixo do nome da amostra: N1_12 pertence à ninhada N1
@@ -216,6 +218,7 @@ Genes com poucas contagens variam muito entre as amostras por ruído de contagem
 
 ```{r}
 #| label: fig-baixa-expressao
+#| echo: false
 #| fig-cap: "Quanto menor a contagem, maior a variabilidade (CV) do gene. Linha preta: CV mediano. Linha tracejada: limiar de 10 contagens."
 #| fig-width: 9
 #| fig-height: 5.5
@@ -283,6 +286,7 @@ A PCA usa os `r format(sum(manter), big.mark = ".", decimal.mark = ",")` genes q
 
 ```{r}
 #| label: pca
+#| echo: false
 #| message: false
 
 # Iniciamos criando a instancia do DESEq2 que usaremos nas análises seguines.
