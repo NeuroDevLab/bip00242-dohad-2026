@@ -1,0 +1,183 @@
+---
+title: "Bioinformatics - DOHaD - 2026"
+lang: pt
+author:
+  - name: Eduarda Colchete
+    email: eduarda.colchete@ufrgs.br
+    affiliations:
+      - ref: ufrgs
+  - name: Lincolm Aguiar
+    email: lincolm@bioaiq.com
+    orcid: 0000-0003-3750-7019
+    corresponding: true
+    affiliations:
+      - ref: ufrgs
+affiliations:
+  - id: ufrgs
+    name: "PPG Bioquímica, Instituto de Ciências Básicas da Saúde (ICBS), Universidade Federal do Rio Grande do Sul, Porto Alegre, Brazil"
+format:
+  html:
+    toc: true
+    code-fold: true
+    embed-resources: true
+knitr:
+  opts_chunk:
+    dev.args:
+      type: cairo
+editor: visual
+---
+
+```{r}
+#| label: setup
+#| include: false
+#| echo: false
+#| warning: false
+
+# Aqui carregamos os pacotes necessários. O script decide se precisa ou nào instalar o pacote,
+# tal que somente pacotes faltantes são instalados.
+source("includes/packages.R")
+```
+
+## Introduction
+
+Vamos colocar a introdução aqui
+
+## Data
+
+```{r}
+#| label: download-geo
+#| message: false
+
+# Nesse chunk usamos as definiçòes do dataset, começando pelo GEO Accession Number 
+# definido na atividade
+
+geoAccessionNumber <- "GSE287771"
+
+# Em seguida criamos as pastas que usaremos para trablhar. Essas pastas nào sobem para o git
+# pois estão anotadas no .gitignore, assim nào inflamos o git com arquivos grandes.
+dir.create("data/raw", showWarnings = FALSE, recursive = TRUE)
+dir.create("data/metadata", showWarnings = FALSE, recursive = TRUE)
+dir.create("data/processed", showWarnings = FALSE, recursive = TRUE)
+
+# E vamos baixar os arquivos suplementares (raw data)
+# Mas só vamos descompactar os arquivos se eles ainda não tiverem sido descompactados
+if (!file.exists(paste0("data/raw/", geoAccessionNumber, "/", geoAccessionNumber, "_Raw_Counts_All_Samples.csv.gz"))) {
+  # Baixamos os arquivos suplementares do GEO
+  getGEOSuppFiles(geoAccessionNumber, baseDir = "data/raw")
+}
+
+# Fixamos o diretório de trabalho
+raw_dir <- paste0("data/raw/", geoAccessionNumber)
+
+# Criamos as variáveis de acdessar os arquivos
+counts <- read.csv(
+  file.path(raw_dir, "GSE287771_Raw_Counts_All_Samples.csv.gz"), row.names = 1, check.names = FALSE)
+tpm <- read.csv(
+  file.path(raw_dir, "GSE287771_TPM_All_Samples.csv.gz"), row.names = 1, check.names = FALSE)
+
+# Não precisamos da variável raw_dir depois de usá-la nesse chunk
+rm(raw_dir)
+```
+
+Vamos validar os dados
+
+```{r}
+#| label: validate-geo
+#| message: false
+
+# Aqui colocamos um conjuto de validações que precisam ser verdaderias para que possamos
+# seguir com as análises. Se qualquer uma delas falhar, nem precisa seguir, está errado.
+stopifnot(
+  "Amostras diferentes" = identical(colnames(counts), colnames(tpm)),
+  "Coluna não numérica" = all(sapply(counts, is.numeric), sapply(tpm, is.numeric)),
+  "Valores ausentes"    = !anyNA(counts) && !anyNA(tpm),
+  "Valores negativos"   = all(counts >= 0) && all(tpm >= 0),
+  "Counts não inteiros" = all(counts == round(counts)),
+  "TPM não soma 1e6"    = all(abs(colSums(tpm) - 1e6) < 1e3)
+)
+
+# E sempre buscamos a informação como consta no GEO. 
+gse  <- GEOquery::getGEO(geoAccessionNumber, getGPL = FALSE)[[1]]
+info <- SummarizedExperiment::colData(gse)
+partes <- strsplit(as.character(info$title), ",")
+meta <- data.frame(
+  row.names  = sub("Library name: ", "", info$description),
+  sexo       = sapply(partes, `[`, 2),
+  tratamento = sapply(partes, `[`, 3)
+)
+stopifnot("Amostras não batem com o GEO" = setequal(rownames(meta), colnames(counts)))
+meta <- meta[colnames(counts), ]
+
+# Qualidade por amostra; Ddx3y é um gene do cromossomo Y usado como controle de qualidade
+# nessa pipeline. O gene Ddx3y está presente em todos os machos, mas em nenhuma fêmea.
+# Se alguma anotação ficou errada, essa verificaçào irá mostrar.
+meta$reads_milhoes <- round(colSums(counts) / 1e6, 1)
+meta$genes         <- colSums(counts > 0)
+meta$ddx3y_tpm     <- unlist(tpm["ENSMUST00000091190", ])
+stopifnot("Sexo não confere" = all((meta$ddx3y_tpm > 1) == (meta$sexo == "Male")))
+```
+
+A @tbl-amostras resume as amostras do estudo e a qualidade de cada uma.
+
+```{r}
+#| label: tbl-amostras
+#| echo: false
+#| tbl-cap: "Amostras do GSE287771: sexo, tratamento e controle de qualidade."
+
+knitr::kable(
+  meta[order(meta$sexo, meta$tratamento), ],
+  col.names = c("Amostra", "Sexo", "Tratamento", "Reads (milhões)",
+                "Genes detectados", "*Ddx3y* (TPM)"),
+  digits = 1,
+  align = "lllrrr",
+  format.args = list(big.mark = ".", decimal.mark = ",")
+)
+```
+
+## Methods
+
+### Unidade experimental e ninhada
+
+A exposição ao estresse foi aplicada à mãe. Por isso, a unidade experimental é a ninhada (mãe), e não o feto: irmãos compartilham a mesma exposição e não são réplicas independentes.
+
+O GEO não informa a ninhada de cada amostra. Inferimos a ninhada pelo prefixo do nome da biblioteca (por exemplo, `N1_12` e `N1_4` seriam irmãos da ninhada `N1`). Essa leitura é compatível com o artigo original (PMID 39809011), que descreve 6 ninhadas independentes por condição e sexo, mas os autores não explicam a nomenclatura.
+
+```{r}
+#| label: tbl-ninhadas
+#| tbl-cap: "Amostras por ninhada, sexo e tratamento."
+
+# A ninhada é o prefixo do nome da amostra: N1_12 pertence à ninhada N1
+meta$ninhada <- sub("_.*$", "", rownames(meta))
+
+stopifnot(
+  # A exposição é da mãe, então cada ninhada só pode ter um tratamento
+  "Ninhada com mais de um tratamento" =
+    all(tapply(meta$tratamento, meta$ninhada, function(x) length(unique(x))) == 1),
+  # Dentro de cada sexo, cada ninhada só pode contribuir com uma amostra
+  "Irmãos do mesmo sexo" = !anyDuplicated(meta[, c("ninhada", "sexo")])
+)
+
+ninhadas <- as.data.frame.matrix(table(meta$ninhada, meta$sexo))
+ninhadas <- cbind(
+  Ninhada = rownames(ninhadas),
+  Tratamento = meta$tratamento[match(rownames(ninhadas), meta$ninhada)],
+  ninhadas
+)
+knitr::kable(ninhadas, row.names = FALSE)
+```
+
+Como mostra a @tbl-ninhadas, são 24 amostras de 13 ninhadas (7 controle e 6 estresse). Em 11 delas há um par de irmãos, sempre uma fêmea e um macho. A estratégia depende do contraste:
+
+- **Estresse vs. controle dentro de cada sexo (análise principal):** há uma amostra por ninhada, ou seja, 6 ninhadas independentes por grupo. Não é preciso agregar.
+- **Efeito do estresse com os dois sexos juntos e interação sexo × estresse:** irmãos entram no mesmo modelo. A ninhada é tratada como efeito aleatório (bloco), com a correlação entre irmãos estimada por `duplicateCorrelation` (limma). As 24 amostras não são tratadas como 24 exposições independentes.
+
+A ninhada não pode entrar como efeito fixo junto com o tratamento, porque cada ninhada recebeu um único tratamento e os dois efeitos ficariam confundidos.
+
+## Results
+
+## Session information
+
+```{r}
+#| label: session-info
+sessionInfo()
+```
