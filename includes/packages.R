@@ -13,7 +13,7 @@ lapply(
   ),
   FUN = function(x) {
     if (!require(x, character.only = TRUE)) {
-      install.packages(x, dependencies = TRUE, ask = FALSE)
+      install.packages(x, dependencies = FALSE, ask = FALSE)
     }
     library(x, character.only = TRUE)
   }
