@@ -50,6 +50,7 @@ Neste trabalho, usamos esse conjunto de dados para validar, na prática, os cont
 ```{r}
 #| label: download-geo
 #| message: false
+#| echo: false
 
 # Nesse chunk usamos as definiçòes do dataset, começando pelo GEO Accession Number 
 # definido na atividade
