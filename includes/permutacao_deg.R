@@ -3,7 +3,7 @@
 #
 # O main.qmd só chama este script se o arquivo includes/permutacao_deg.csv não existir,
 # porque o cálculo leva alguns minutos. Para recalcular, apague o CSV e renderize de novo.
-# Usa objetos criados no chunk "deg": contagens_deg, meta_deg, modelos, sexos e fdr.
+# Usa objetos criados no chunk "deg": contagens_deg, meta_deg, modelos, sexos, fdr e lfc_minimo.
 
 n_permutacoes <- 50
 
@@ -28,14 +28,17 @@ contar_genes <- function(sexo, modelo, divisao) {
 
   ajuste <- suppressMessages(DESeq2::DESeq(quiet = TRUE, DESeq2::DESeqDataSetFromMatrix(contagens_deg[, amostras], m, modelos[[modelo]])))
   r <- DESeq2::results(ajuste, contrast = c("tratamento", "Stress", "Ctrl"), alpha = fdr)
-  sum(r$padj < fdr, na.rm = TRUE)
+  sig <- !is.na(r$padj) & r$padj < fdr
+  # genes: mesmo critério da análise principal; genes_so_fdr: sem o corte de log2FC
+  c(genes = sum(sig & abs(r$log2FoldChange) >= lfc_minimo), genes_so_fdr = sum(sig))
 }
 
 tarefas <- expand.grid(divisao = seq_len(n_permutacoes), modelo = names(modelos), sexo = unname(sexos), stringsAsFactors = FALSE)
-tarefas$genes <- unlist(parallel::mclapply(seq_len(nrow(tarefas)),
+contagem <- do.call(rbind, parallel::mclapply(seq_len(nrow(tarefas)),
   function(i) contar_genes(tarefas$sexo[i], tarefas$modelo[i], tarefas$divisao[i]),
   mc.cores = min(4, parallel::detectCores())
 ))
-stopifnot(is.numeric(tarefas$genes), !anyNA(tarefas$genes))
+stopifnot(is.numeric(contagem), nrow(contagem) == nrow(tarefas), !anyNA(contagem))
+tarefas <- cbind(tarefas, contagem)
 
 write.csv(tarefas, "includes/permutacao_deg.csv", row.names = FALSE)

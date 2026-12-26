@@ -2,7 +2,7 @@
 
 Reanálise reprodutível, em R e Quarto, de dados públicos de RNA-Seq de placenta de camundongo. A pergunta central é como o estresse materno durante a gestação altera a expressão gênica da placenta e se essa resposta difere entre fêmeas e machos.
 
-O projeto foi desenvolvido no PPG Bioquímica da UFRGS, no contexto das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD, *Developmental Origins of Health and Disease*).
+O projeto foi desenvolvido no Programa de Pós-Graduação em Bioquímica (PPGBioq) da UFRGS, no âmbito das Origens Desenvolvimentistas da Saúde e da Doença (*DOHaD — Developmental Origins of Health and Disease*), durante a disciplina *Tópicos Especiais: Bioinformática Aplicada aos Estudos das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD)*.
 
 ## Dados
 
