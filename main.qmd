@@ -73,7 +73,8 @@ dir.create("data/processed", showWarnings = FALSE, recursive = TRUE)
 # Mas só vamos descompactar os arquivos se eles ainda não tiverem sido descompactados
 if (!file.exists(paste0("data/raw/", geoAccessionNumber, "/", geoAccessionNumber, "_Raw_Counts_All_Samples.csv.gz"))) {
   # Baixamos os arquivos suplementares do GEO
-  getGEOSuppFiles(geoAccessionNumber, baseDir = "data/raw")
+  # invisible() evita que a tabela de arquivos baixados apareça no relatório
+  invisible(getGEOSuppFiles(geoAccessionNumber, baseDir = "data/raw"))
 }
 
 # Fixamos o diretório de trabalho
