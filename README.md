@@ -24,7 +24,8 @@ A exposição ocorre na mãe, portanto a unidade experimental é a ninhada, e ir
 - [x] Filtro de genes de baixa expressão
 - [x] Análise de componentes principais (PCA) e interpretação dos componentes
 - [x] Expressão diferencial (DESeq2 e limma-voom) e verificação com rótulos embaralhados
-- [ ] Enriquecimento funcional (GO) e de vias (KEGG)
+- [x] Enriquecimento funcional (GO)
+- [ ] Enriquecimento de vias (KEGG)
 - [ ] Rede de associação entre proteínas (STRING) e genes centrais
 - [ ] Predição de microRNAs reguladores
 
@@ -67,6 +68,7 @@ O teste com rótulos embaralhados leva alguns minutos, por isso o resultado já 
 ├── main.qmd                    # Relatório: texto, código e figuras
 ├── main.html                   # Relatório renderizado
 ├── references.bib              # Referências bibliográficas
+├── docker/Dockerfile           # Ambiente com R, Quarto e os pacotes
 ├── includes/packages.R         # Instalação e carga dos pacotes
 ├── includes/permutacao_deg.R   # Teste com rótulos embaralhados
 ├── includes/permutacao_deg.csv # Resultado salvo do teste
