@@ -77,6 +77,10 @@ if (!file.exists(paste0("data/raw/", geoAccessionNumber, "/", geoAccessionNumber
   invisible(getGEOSuppFiles(geoAccessionNumber, baseDir = "data/raw"))
 }
 
+# Na atividade diz:
+# foram disponibilizados dois arquivos de metadados, sendo uma versão simplificada, elaborada para facilitar a organização das amostras e a realização das análises, e uma tabela suplementar do estudo original, contendo informações adicionais sobre o delineamento experimental. Utilizem o arquivo simplificado para a identificação inicial das idades e dos tratamentos e consultem a tabela suplementar e os registros do GEO para obter informações complementares sobre sexo, ninhada e lote de sequenciamento. Eventuais divergências entre os arquivos deverão ser verificadas antes do início das análises.
+# Porém preferimos ir direto no GEO pois os dados suplementares teriam que ser lidos de lá.
+
 # Fixamos o diretório de trabalho
 raw_dir <- paste0("data/raw/", geoAccessionNumber)
 
@@ -92,7 +96,7 @@ tpm <- read.csv(
 rm(raw_dir)
 ```
 
-Vamos validar os dados
+Vamos validar os dados. Zero trust, técnica de cybersecurity em que o acesso é validado entre cada camada de um sistema. O mesmo aqui. Se os dados do GEO estiverem corretos, nossas validações sobre os dados serão sem problemas.
 
 ```{r}
 #| label: validate-geo
@@ -101,6 +105,26 @@ Vamos validar os dados
 
 # Aqui colocamos um conjuto de validações que precisam ser verdaderias para que possamos
 # seguir com as análises. Se qualquer uma delas falhar, nem precisa seguir, está errado.
+# Considerando os dos arquivso de dados, o de counts e o TPM (Transcript Per Milion), 
+# em que:
+#  Amostras diferentes: implica que o número de colunas nos dois arquivos precisam ser iguais.
+#  Coluna não numérica: se na pipeline que gerou os arquivos não houve cuidado pela equipe
+#    que disponibilizou sobre os nomes de colunas, podemos terminar com arquivos que exigam
+#    uso e escapes em nomes de colunas. Validamos isso.
+#  Valores ausentes: o que o nome indica. Há alguma observação sem valor, ou seja, com NA?
+#    Se tiver, podemos ter problemas com as análises subsequentes e até mesmo valores errados.
+#  Valores negativos: DESeq2 e edgeR esperam matrizes de contagens com observações em valores
+#    inteiros maiores que zero, ou seja, conjunto dos numeros inteiros Z. Mas há outras
+#    evidencias que se a matriz de counts tem valores negativos, então ela já passou por alguma
+#    etapa de normalização ou escalonamento.
+#  Counts não inteiros: na linha acima explicamos sobre o conjunto de Z para DESeq2 e edgeR,
+#    e Z (inteiro) não é R (reais). Computacionalmente esses frameworks não alocam ponto
+#    flutuante nos arrays, logo, decimais não são bem-vindos em uma matriz de counts.
+#  TPM não soma 1e6: TPM = Transcript Per Million, logo não há como a soma de colunas ser
+#    maior que um 1.000.0000 ou 1e6. E, uma marge de 1000 (1e3) na crítica. Com isso podemos
+#    aceitar valores entre 999.000 e 1.001.000, por margem de segurança. Naturalmente esse
+#    limiar de segurança em 1000 é empírico, amplamente aceito na literatura. É o mesmo de
+#    admitir um erro de 0,1%. Viável.
 stopifnot(
   "Amostras diferentes" = identical(colnames(counts), colnames(tpm)),
   "Coluna não numérica" = all(sapply(counts, is.numeric), sapply(tpm, is.numeric)),
@@ -110,24 +134,61 @@ stopifnot(
   "TPM não soma 1e6"    = all(abs(colSums(tpm) - 1e6) < 1e3)
 )
 
-# E sempre buscamos a informação como consta no GEO. 
+# E sempre buscamos a informação como consta no GEO. E isso é util porque podemos obter
+# mais informações sobre o experimento, o projeto, equipe. etc.
 gse  <- GEOquery::getGEO(geoAccessionNumber, getGPL = FALSE)[[1]]
+
+# no console, aqui mesmo do RStudio, supondo que está rodando esse script no RStudio, digitar
+# gse
+# vai ser impresso:
+# > gse
+# class: RangedSummarizedExperiment 
+# dim: 0 24 
+# metadata(3): experimentData annotation protocolData
+# assays(1): exprs
+# rowData names(0):
+#   colnames(24): GSM8751124 GSM8751125 ... GSM8751146 GSM8751147
+# colData names(46): title geo_accession ... tissue.ch1 treatment.ch1
+# O "dim: 0 24" indica que matriz de arrays nao está no GEO e será lida via arquivos
+# Por isso na linha que criamos o gse está [[1]]. Se tivesse mais de um,e podemos validar com
+# length(gse), usariamos o que nos interessa.
+
 info <- SummarizedExperiment::colData(gse)
 partes <- strsplit(as.character(info$title), ",")
+# Partes será:
+# > partes
+# [[1]]
+# [1] "E13 placenta" "Female"       "Ctrl"         "Replicate 1" 
+# Aqui um conceito interessantíssimo. O R é uma linguagem funcional. :-O
+# Isso implica que f(g(x)) é muito bem vindo no R e. O paradigma funcional é uma das
+# caracteristicas de linguagens de programação. Elas podem ser orientadas a objetos (Java, C++).
+# Hoje as lingagens são multiparadigmas, como o Java que era fortemnte tipado orientado a objetos e hoje é também funcional. E isso implica aqui agora. Pois em vez de criar toda
+# uma estrutura complexa em código para atingir nosso objetivo, que é tirar um dado de um 
+# array dinamico, podemos usar o paradigma funcional do R para chamar a função [ em cada
+# elemento do array. Modo tilt on: função [
+# No R, o colchete (talvez em homenagem a co-autora desse trabalho, a Eduarda Colchete :-D),
+# é também lido como uma funçao que pode ser dinamicamente acessado. Assim, o sapply irá:
+# para cada elemento da lista de partes, chame a funcão [ no elemento e retorne o indice n.
+# No R indicamos que vamos passar uma função por parâmetro como ``.
 meta <- data.frame(
   row.names  = sub("Library name: ", "", info$description),
   sexo       = sapply(partes, `[`, 2),
   tratamento = sapply(partes, `[`, 3)
 )
+
+# Se os dados do GEO não conferirem com o que temos nos arquivos, mesmo baixando do GEO,
+# precisamos parar pois ficará errado.
 stopifnot("Amostras não batem com o GEO" = setequal(rownames(meta), colnames(counts)))
 meta <- meta[colnames(counts), ]
 
 # Qualidade por amostra; Ddx3y é um gene do cromossomo Y usado como controle de qualidade
 # nessa pipeline. O gene Ddx3y é expresso em todos os machos, mas em nenhuma fêmea.
 # Se alguma anotação ficou errada, essa verificaçào irá mostrar.
-meta$reads_milhoes <- round(colSums(counts) / 1e6, 1)
+meta$reads_milhoes <- round(colSums(counts) / 1e6, 1) # 1e6 = 1.000.000
 meta$genes         <- colSums(counts > 0)
-meta$ddx3y_tpm     <- unlist(tpm["ENSMUST00000091190", ])
+meta$ddx3y_tpm     <- unlist(tpm["ENSMUST00000091190", ]) # aqui o T é de transcrito
+
+# Estamos validando se o que está nos dados com a coluna sexo
 stopifnot("Sexo não confere" = all((meta$ddx3y_tpm > 1) == (meta$sexo == "Male")))
 ```
 
@@ -140,10 +201,9 @@ A @tbl-amostras resume as amostras do estudo e a qualidade de cada uma.
 
 knitr::kable(
   meta[order(meta$sexo, meta$tratamento), ],
-  col.names = c("Amostra", "Sexo", "Tratamento", "Reads (milhões)",
-                "Genes detectados", "*Ddx3y* (TPM)"),
+  col.names = c("Amostra", "Sexo", "Tratamento", "Reads (milhões)", "Genes detectados", "*Ddx3y* (TPM)"),
   digits = 1,
-  align = "lllrrr",
+  align = "lllrrr", 
   format.args = list(big.mark = ".", decimal.mark = ",")
 )
 ```
@@ -172,8 +232,7 @@ ggplot(ddx3y, aes(tpm, amostra, colour = sexo)) +
   facet_wrap(~sexo, scales = "free_y") +
   # Círculo cheio = gene expresso; círculo vazio = gene não expresso
   scale_shape_manual(values = c("Expresso" = 19, "Não expresso" = 21)) +
-  scale_colour_manual(values = c("Fêmeas" = BIOAIQ_ORANGE, "Machos" = BIOAIQ_PURPLE),
-                      guide = "none") +
+  scale_colour_manual(values = c("Fêmeas" = BIOAIQ_ORANGE, "Machos" = BIOAIQ_PURPLE), guide = "none") +
   scale_x_continuous(limits = c(0, NA), expand = expansion(mult = c(0.04, 0.05))) +
   labs(x = "Ddx3y (TPM)", y = "Amostra", shape = "Gene Ddx3y") +
   theme_bioaiq(legend_position = "bottom")
@@ -195,11 +254,12 @@ O GEO não informa a ninhada de cada amostra. Inferimos a ninhada pelo prefixo d
 # A ninhada é o prefixo do nome da amostra: N1_12 pertence à ninhada N1
 meta$ninhada <- sub("_.*$", "", rownames(meta))
 
+# Uma pipeline de validação onde
+# Ninhada com mais de um tratamento: a exposição é da mãe, então cada ninhada só pode 
+#   ter um tratamento
+# Irmãos do mesmo sexo: dentro de cada sexo, cada ninhada só pode contribuir com uma amostra
 stopifnot(
-  # A exposição é da mãe, então cada ninhada só pode ter um tratamento
-  "Ninhada com mais de um tratamento" =
-    all(tapply(meta$tratamento, meta$ninhada, function(x) length(unique(x))) == 1),
-  # Dentro de cada sexo, cada ninhada só pode contribuir com uma amostra
+  "Ninhada com mais de um tratamento" = all(tapply(meta$tratamento, meta$ninhada, function(x) length(unique(x))) == 1),
   "Irmãos do mesmo sexo" = !anyDuplicated(meta[, c("ninhada", "sexo")])
 )
 
@@ -256,25 +316,40 @@ variabilidade <- data.frame(
   filtro = factor(ifelse(manter, "Mantido", "Removido"), levels = c("Mantido", "Removido"))
 )
 
-# CV mediano em faixas de expressão
+# CV mediano em faixas de expressão. Se os dados tivessem erro e a etapa de validação fosse
+# ignorada, aqui é outro ponto onde ela seria evidente em expectativa. A fução cut teria
+# um valor bem diferente. Porque log10 iria produzir -Inf ou NaN (Not a Number), o que faria
+# cut gerar NA ou mesmo falhar. E isso nao está explicito no código, mas estaria em uma
+# observação na enésima linha da matriz de counts.
+# Aqui estamos aplicando a media da variabilidade em faixas de mesmo comprimento, literalmente
+# criando uma escala intervalar onde cada valor de media cairia em um dos intervalos.
+# O breaks = 40 implica que a função cut vai pegar o maximo e o mínimo de log10 da media
+# medir o delta (maximo - minimo) e dividir por 40. As medições individuais seráo alocadas
+# nesse blocos.
 faixa <- cut(log10(variabilidade$media), breaks = 40)
 tendencia <- data.frame(
   media = 10^tapply(log10(variabilidade$media), faixa, median),
   cv    = tapply(variabilidade$cv, faixa, median),
   n     = as.vector(table(faixa))
 )
+# Não precisamos perder tempo com valores baixos demais. Poderiamos em outro momento, não
+# nesse. E, para tal, tendencias com menos de 20 genes não nos interessa. E por que o 20?
+# com breaks = 40, podemos usar formula:
+# breaks / 2 = limite inferior de n; tal que breaks e 20 não têm nada a ver um com outro. :-D 
+# Podemos literalmente usar o valor de breaks e n que quisermos. Não estão interligados e 
+# não há respaldo na literatura para isso. :-)
 tendencia <- subset(tendencia, n >= 20)
 
-# Sorteamos a ordem dos pontos para um grupo não esconder o outro
-set.seed(1)
+# Reprodutibilidade com GGPlot. O que for randomico, vai partir desse seed.
+seed_dohad<-242
+
+set.seed(seed_dohad)
 ggplot(variabilidade[sample(nrow(variabilidade)), ], aes(media, cv)) +
   geom_point(aes(colour = filtro), size = 0.7, alpha = 0.35) +
   geom_line(data = tendencia, linewidth = 1.1, color = BIOAIQ_GREEN) +
   geom_vline(xintercept = limiar, linetype = "dashed", linewidth = 0.8) +
-  scale_x_log10(breaks = c(1, 10, 100, 1000, 10000, 100000),
-                labels = c("1", "10", "100", "1.000", "10.000", "100.000")) +
-  scale_y_log10(breaks = c(0.05, 0.1, 0.2, 0.5, 1, 2, 5),
-                labels = c("5%", "10%", "20%", "50%", "100%", "200%", "500%")) +
+  scale_x_log10(breaks = c(1, 10, 100, 1000, 10000, 100000), labels = c("1", "10", "100", "1.000", "10.000", "100.000")) +
+  scale_y_log10(breaks = c(0.05, 0.1, 0.2, 0.5, 1, 2, 5), labels = c("5%", "10%", "20%", "50%", "100%", "200%", "500%")) +
   scale_colour_manual(values = c(Mantido = BIOAIQ_PURPLE, Removido = BIOAIQ_ORANGE)) +
   guides(colour = guide_legend(override.aes = list(size = 3, alpha = 1))) +
   labs(x = "Contagem média normalizada (escala log)", y = "CV (escala log)", colour = "Gene") +
@@ -302,12 +377,12 @@ O DESeq2 recebe as contagens brutas e faz a normalização internamente. Um gene
 
 **Listas de genes.** Usamos duas listas em cada contraste e modelo, sempre com UP e DOWN separados:
 
-- **Oficial:** os DEGs, com FDR < 5% e \|log2FC\| ≥ 1.
-- **Exploratória:** todos os genes com FDR < 5%, sem o corte de log2FC. As listas oficiais têm no máximo quatro genes, pouco para um teste de enriquecimento. Os genes desta lista não são chamados de DEGs, e os resultados servem só para levantar hipóteses.
+- **Oficial:** os DEGs, com FDR \< 5% e \|log2FC\| ≥ 1.
+- **Exploratória:** todos os genes com FDR \< 5%, sem o corte de log2FC. As listas oficiais têm no máximo quatro genes, pouco para um teste de enriquecimento. Os genes desta lista não são chamados de DEGs, e os resultados servem só para levantar hipóteses.
 
 **Super-representação (ORA).** Testamos os termos da *Gene Ontology* (GO) [@ashburner2000] com o clusterProfiler [@wu2021], nos domínios Processo Biológico (BP), Função Molecular (MF) e Componente Celular (CC). O universo contém os genes que receberam FDR no contraste e que têm identificador Entrez no `org.Mm.eg.db`, e não o genoma inteiro. O ajuste de Benjamini-Hochberg é feito dentro de cada domínio, e só entram termos com 10 a 500 genes no universo.
 
-**Mínimo de dois genes.** Com listas muito curtas, um único gene já basta para um termo ter padj < 0,05. Isso descreve o gene, e não um enriquecimento. Por isso, só interpretamos termos com pelo menos dois genes da lista.
+**Mínimo de dois genes.** Com listas muito curtas, um único gene já basta para um termo ter padj \< 0,05. Isso descreve o gene, e não um enriquecimento. Por isso, só interpretamos termos com pelo menos dois genes da lista.
 
 ## Results
 
@@ -346,10 +421,10 @@ rotulo_pc <- function(i) {
   paste0("PC", i, " (", format(round(variancia[i], 1), decimal.mark = ",", nsmall = 1, trim = TRUE), "%)")
 }
 
+# Selecionamos os 4 primeiros componentes, que vimos que compreendem ao 3 salto.
 pca_df <- data.frame(meta, pca$x[, 1:4], amostra = rownames(meta))
 pca_df$sexo <- factor(pca_df$sexo, levels = c("Female", "Male"), labels = c("Fêmea", "Macho"))
-pca_df$tratamento <- factor(pca_df$tratamento, levels = c("Ctrl", "Stress"),
-                            labels = c("Controle", "Estresse"))
+pca_df$tratamento <- factor(pca_df$tratamento, levels = c("Ctrl", "Stress"), labels = c("Controle", "Estresse"))
 
 # Aqui é definida função grafico_pca porque usaremos multiplas vezes o mesmo bloco.
 # Iremos comparar o componente 1 com o 2 e o 3 com o 4. Lembrando que cada componete é um 
@@ -359,8 +434,7 @@ grafico_pca <- function(x, y) {
     geom_hline(yintercept = 0, colour = "grey80") +
     geom_vline(xintercept = 0, colour = "grey80") +
     geom_point(aes(fill = tratamento, shape = sexo), size = 4) +
-    ggrepel::geom_text_repel(aes(label = amostra), size = 3.5, seed = 1,
-                             box.padding = 0.6, point.padding = 0.4, max.overlaps = Inf) +
+    ggrepel::geom_text_repel(aes(label = amostra), size = 3.5, seed = seed_dohad, box.padding = 0.6, point.padding = 0.4, max.overlaps = Inf) +
     scale_shape_manual(values = c("Fêmea" = 21, "Macho" = 24)) +
     scale_fill_manual(values = c(Controle = BIOAIQ_BLUE, Estresse = BIOAIQ_GREEN)) +
     guides(fill = guide_legend(override.aes = list(shape = 21))) +
@@ -514,6 +588,8 @@ genes_grafico <- unique(c(unlist(marcadores, use.names = FALSE), genes_top))
 #   MUS = camundongo (Mus musculus)
 #   G = gene, T de Transcript (no arquivo TPM ENSMUST00000000001)
 #   00000000001 número do gene
+# No chunk validate-geo, na penultima linha usamos o gente ENSMUST00000091190 do arquivo TPM, e
+# como é uma origem de transcrito, o nome do gene no arquivo tem T e nao G.
 
 # Nome do gene a partir do ID do Ensembl; sem nome conhecido, mantemos o ID
 nomes <- AnnotationDbi::mapIds(org.Mm.eg.db::org.Mm.eg.db, keys = genes_grafico, column = "SYMBOL", keytype = "ENSEMBL")
@@ -534,8 +610,7 @@ pesos_df <- data.frame(
 ggplot(pesos_df, aes(pc, gene, fill = peso)) +
   geom_tile(colour = "white", linewidth = 0.6) +
   geom_point(data = subset(pesos_df, top), size = 1.8, show.legend = FALSE,  color = BIOAIQ_GREEN) +
-  scale_fill_gradient2(low = BIOAIQ_ORANGE, mid = "grey95", high = BIOAIQ_PURPLE, midpoint = 0,
-                       limits = c(-1, 1) * max(abs(pesos_df$peso))) +
+  scale_fill_gradient2(low = BIOAIQ_ORANGE, mid = "grey95", high = BIOAIQ_PURPLE, midpoint = 0, limits = c(-1, 1) * max(abs(pesos_df$peso))) +
   labs(x = "Componente principal", y = "Gene", fill = "Peso") +
   theme_bioaiq() +
   theme(panel.grid.major = element_blank(), axis.text.y = element_text(face = "italic"))
@@ -1125,7 +1200,7 @@ dotplot_ora(exploratoria)
 
 #### Interpretação dos termos
 
-- **Lipídios, nos machos sem ajuste (DOWN).** O grupo mais coerente reúne termos de metabolismo de ácidos graxos e de fosfolipases A2, sustentados por *Fads2*, *Pla2g4d*, *Pla2g4f*, *Aldh1a3* e *Nme2*. A placenta transfere ácidos graxos da mãe para o feto [@duttaroy2022], o que torna o tema relevante para DOHaD. Porém, os cinco genes têm \|log2FC\| < 1, *Pla2g4d* e *Pla2g4f* são da mesma família e contam como evidência quase repetida, e o grupo não aparece no modelo com ajuste. É uma hipótese, e não um achado.
+- **Lipídios, nos machos sem ajuste (DOWN).** O grupo mais coerente reúne termos de metabolismo de ácidos graxos e de fosfolipases A2, sustentados por *Fads2*, *Pla2g4d*, *Pla2g4f*, *Aldh1a3* e *Nme2*. A placenta transfere ácidos graxos da mãe para o feto [@duttaroy2022], o que torna o tema relevante para DOHaD. Porém, os cinco genes têm \|log2FC\| \< 1, *Pla2g4d* e *Pla2g4f* são da mesma família e contam como evidência quase repetida, e o grupo não aparece no modelo com ajuste. É uma hipótese, e não um achado.
 - **MHC de classe I, nos machos com ajuste (DOWN).** Quase todos os termos dependem dos mesmos dois genes, *H2-T23* e *H2-Q2*. Na @tbl-deg-alertas, *H2-Q2* acompanha a ninhada, e essa região do genoma varia muito entre animais. A explicação mais simples é uma diferença genética entre as famílias, e não uma resposta imune ao estresse.
 - **Demais termos.** *Sarcomere* e *dendritic spine*, por exemplo, vêm de genes com várias funções, como *Cryab*, e não descrevem estruturas esperadas na placenta.
 - **Fêmeas.** Nenhum termo tem dois ou mais genes, em nenhuma das listas.
