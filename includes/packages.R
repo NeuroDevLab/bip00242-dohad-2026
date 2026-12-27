@@ -8,6 +8,7 @@ lapply(
   c(
     "BiocManager",
     "ggplot2",
+    "igraph",
     "msigdbr",
     "remotes"
   ),
@@ -37,7 +38,9 @@ lapply(
     "DESeq2", 
     "edgeR",
     "EnhancedVolcano",
-    "org.Mm.eg.db"
+    "org.Mm.eg.db",
+    "clusterProfiler",
+    "multiMiR"
   ),
   FUN = function(x) {
     if (!require(x, character.only = TRUE)) {
