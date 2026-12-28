@@ -95,6 +95,7 @@ Os testes com rótulos embaralhados levam alguns minutos, por isso os resultados
 ├── includes/permutacao_deg.R   # Teste com os tratamentos embaralhados
 ├── includes/permutacao_deg.csv # Resultado salvo do teste
 ├── includes/string_*           # Consulta ao STRING: script e rede salva
+├── includes/hubs_cytoscape.*   # Grau dos hubs no Cytoscape: script e resultado salvo
 ├── includes/mirna*             # Consulta de microRNAs: script, resultado salvo e conferência dos artigos
 ├── data/                       # Dados locais, fora do Git
 ├── resultados/                 # Tabelas e redes geradas no render, fora do Git

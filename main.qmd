@@ -407,7 +407,7 @@ O DESeq2 recebe as contagens brutas e faz a normalização internamente. Um gene
 
 Ordenamos os genes pelo grau, que é o número de arestas de cada um com score ≥ 0,7. É a medida mais simples e a mais adequada para redes pequenas e fragmentadas, em que intermediação e proximidade dependem de caminhos que quase não existem. Listamos até dez genes em cada rede, a dos DEGs (principal) e a exploratória, com os empates indicados. O desempate usa o grau com score ≥ 0,4 e, depois, o menor padj.
 
-O grau foi calculado no R, com o igraph. Ele é uma contagem de arestas, então o valor de *Degree* do NetworkAnalyzer ou do cytoHubba, no Cytoscape, para a mesma rede deve ser igual. Os arquivos exportados permitem conferir.
+O grau com score ≥ 0,7 foi calculado no Cytoscape [@shannon2003], com o NetworkAnalyzer, a partir das redes exportadas em GraphML. Usamos a imagem Docker oficial, e o script `includes/hubs_cytoscape.py` repete o cálculo. O relatório confere se o resultado é igual à contagem de arestas feita no R, para todos os nós. O grau com score ≥ 0,4, do desempate, foi contado no R.
 
 ### MicroRNAs que podem regular os genes
 
@@ -1817,9 +1817,21 @@ desenhar_livre(alta[alta$gene_a %in% maior, ], nos[nos$gene %in% maior, ])
 #| warning: false
 
 grau <- function(a) as.vector(table(factor(c(a$gene_a, a$gene_b), levels = nos$gene)))
-nos$grau_deg     <- grau(alta_deg)
+
+# Grau calculado no Cytoscape (NetworkAnalyzer) por includes/hubs_cytoscape.py
+cytoscape <- read.csv("includes/hubs_cytoscape.csv")
+grau_cytoscape <- function(rede) {
+  x <- cytoscape[cytoscape$rede == rede, ]
+  x$grau[match(nos$gene, x$gene)]
+}
+grau_deg_cy <- grau_cytoscape("DEGs")
+nos$grau_deg <- ifelse(nos$deg_oficial, grau_deg_cy, 0)
+nos$grau_exp <- grau_cytoscape("Exploratória")
+stopifnot(
+  "Rede mudou: rode includes/hubs_cytoscape.py de novo" =
+    identical(as.integer(nos$grau_deg), grau(alta_deg)) && identical(as.integer(nos$grau_exp), grau(alta))
+)
 nos$grau_deg_04  <- grau(arestas[arestas$entre_degs, ])
-nos$grau_exp     <- grau(alta)
 nos$grau_exp_04  <- grau(arestas)
 
 # Até dez genes com pelo menos uma aresta. A ordem é o grau; o desempate é o grau com
@@ -1860,7 +1872,7 @@ write.csv(hubs[, c("rede", "posicao", "empate", "gene", "id", "grau", "grau_04",
 ```{r}
 #| label: tbl-hubs
 #| echo: false
-#| tbl-cap: "Genes com maior grau em cada rede do STRING (score ≥ 0,7). log2FC e padj são de machos vs. fêmeas no estresse, no modelo pareado. ρ com decídua: correlação de Spearman nas 12 amostras controle."
+#| tbl-cap: "Genes com maior grau em cada rede do STRING (score ≥ 0,7), calculado no Cytoscape. log2FC e padj são de machos vs. fêmeas no estresse, no modelo pareado. ρ com decídua: correlação de Spearman nas 12 amostras controle."
 
 stopifnot(all(hubs$modelo == "Pareado"))
 knitr::kable(
@@ -1871,6 +1883,8 @@ knitr::kable(
   col.names = c("Rede", "Posição", "Gene", "Grau", "Grau (score ≥ 0,4)", "log2FC", "padj", "DEG", "ρ com decídua")
 )
 ```
+
+O grau vem do Cytoscape `r cytoscape$cytoscape[1]`, com o NetworkAnalyzer `r cytoscape$networkanalyzer[1]`, e é igual à contagem de arestas no R em todos os nós das duas redes.
 
 **A rede dos DEGs não tem um hub de fato.** Só `r nrow(hubs_deg)` genes têm alguma aresta (@tbl-hubs), e o maior grau é `r max(hubs_deg$grau)`, com `r sum(hubs_deg$grau == max(hubs_deg$grau))` genes empatados: `r italico(hubs_deg$gene[hubs_deg$grau == max(hubs_deg$grau)])`.
 
