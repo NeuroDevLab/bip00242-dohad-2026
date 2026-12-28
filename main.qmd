@@ -395,6 +395,14 @@ O DESeq2 recebe as contagens brutas e faz a normalização internamente. Um gene
 
 **Vias do KEGG.** O teste é o mesmo da GO, com as mesmas listas, o mesmo universo e o mesmo mínimo de dois genes. As vias são as de camundongo (`mmu`) do KEGG [@kanehisa2025], baixadas no momento do render. Para genes de camundongo, o identificador do KEGG é o próprio Entrez, então não há uma segunda conversão. Só uma parte dos genes tem via anotada, e o universo do teste se limita a eles. O ajuste de Benjamini-Hochberg é feito dentro de cada lista.
 
+### Rede de associação entre proteínas (STRING)
+
+**Genes.** Partimos dos genes com FDR \< 5% em pelo menos um dos modelos de machos vs. fêmeas no estresse, que incluem todos os DEGs. Ficam de fora os genes que o NCBI não classifica como codificadores de proteína; quando o NCBI não informa o tipo, vale a presença no STRING, que só contém proteínas. A análise principal é a dos DEGs. A rede com todos os genes de FDR < 5% é exploratória.
+
+**Rede.** Usamos o STRING 12.5 [@szklarczyk2025] para *Mus musculus* (10090), com uma busca pelo identificador Ensembl e score combinado ≥ 0,7 (confiança alta). A rede tem só os genes consultados, sem interatores externos. As arestas entre 0,4 e 0,7 aparecem na figura apenas como contexto e não entram nas contagens principais. Consultamos todos os canais de evidência: vizinhança gênica, fusão, coocorrência, coexpressão, experimentos, bases curadas e mineração de texto.
+
+**Associação não é interação física.** Na rede funcional do STRING, uma aresta indica que duas proteínas participam de uma mesma função, e não que elas se ligam. Por isso, consultamos também a rede física, em que o score se refere a proteínas do mesmo complexo.
+
 ## Results
 
 ### Análise de componentes principais (PCA)
@@ -1576,6 +1584,200 @@ dotplot_ora(vias_fig)
 - **Genes DOWN no modelo pareado.** Nenhuma via é significativa, embora a GO aponte transporte de aminoácidos. As duas bases organizam os genes de formas diferentes.
 
 O enriquecimento de uma via não mostra que ela esteja ativada ou inibida. Para isso, seria preciso medir proteínas, atividade enzimática ou metabólitos. Aqui, além disso, as vias mais fortes podem refletir a quantidade de decídua nas amostras dos machos.
+
+### Rede de associação entre proteínas: STRING
+
+```{r}
+#| label: string
+#| echo: false
+#| message: false
+#| warning: false
+
+# Uma linha por gene: o modelo pareado dá o log2FC e o padj; o modelo com ajuste entra
+# só para os genes que não são significativos no pareado
+nos <- rbind(mf_par[mf_par$sig_fdr, ], mf_aj[mf_aj$sig_fdr & !mf_par$sig_fdr, ])
+nos <- nos[, c("id", "gene", "cromossomo", "log2FC", "fdr", "modelo")]
+nos$modelo <- as.character(nos$modelo)
+nos$deg_oficial <- nos$id %in% unique(deg_mf$id[deg_mf$sig])
+nos$rho_decidua <- rho_ctrl[nos$id]
+
+# Só os genes codificadores de proteína
+tipo <- AnnotationDbi::select(org.Mm.eg.db::org.Mm.eg.db, keys = nos$id, columns = "GENETYPE", keytype = "ENSEMBL")
+nos$tipo <- tipo$GENETYPE[match(nos$id, tipo$ENSEMBL)]
+nao_codificadores <- nos[!is.na(nos$tipo) & nos$tipo != "protein-coding", ]
+nos <- nos[!nos$id %in% nao_codificadores$id, ]
+genes_rede <- sort(nos$id)
+genes_deg  <- sort(nos$id[nos$deg_oficial])
+
+# A consulta fica salva; ela é refeita se a lista de genes mudar
+arquivos_string <- paste0("includes/string_", c("proteinas", "arestas", "ppi"), ".csv")
+if (!all(file.exists(arquivos_string)) ||
+    !setequal(read.csv(arquivos_string[1])$ensembl, genes_rede)) {
+  source("includes/string_rede.R")
+}
+proteinas <- read.csv(arquivos_string[1])
+arestas <- read.csv(arquivos_string[2])
+ppi <- read.csv(arquivos_string[3])
+
+nos$string_id <- proteinas$string_id[match(nos$id, proteinas$ensembl)]
+nos$nome_string <- proteinas$nome_string[match(nos$id, proteinas$ensembl)]
+fora_do_string <- nos[is.na(nos$string_id), ]
+nos <- nos[!is.na(nos$string_id), ]
+
+limiar_string <- 0.7
+gene_do_string <- function(x) nos$gene[match(x, nos$string_id)]
+arestas <- data.frame(gene_a = gene_do_string(arestas$stringId_A), gene_b = gene_do_string(arestas$stringId_B), arestas)
+oficiais <- nos$gene[nos$deg_oficial]
+arestas$entre_degs <- arestas$gene_a %in% oficiais & arestas$gene_b %in% oficiais
+alta <- arestas[arestas$score >= limiar_string, ]
+alta_deg <- alta[alta$entre_degs, ]
+
+# Arquivos para o Cytoscape: tabelas de nós e de arestas e as redes em GraphML
+nos_exporta <- nos[, c("gene", "id", "string_id", "log2FC", "fdr", "modelo", "deg_oficial", "rho_decidua")]
+names(nos_exporta) <- c("gene", "ensembl", "string_id", "log2FC", "padj", "modelo_do_log2FC", "deg_oficial", "rho_decidua")
+arestas_exporta <- arestas
+names(arestas_exporta)[match(c("nscore", "fscore", "pscore", "ascore", "escore", "dscore", "tscore"), names(arestas))] <-
+  c("vizinhanca", "fusao", "coocorrencia", "coexpressao", "experimentos", "bases_curadas", "mineracao_de_texto")
+arestas_exporta$confianca_alta <- arestas_exporta$score >= limiar_string
+write.csv(nos_exporta, "resultados/string_nos.csv", row.names = FALSE)
+write.csv(arestas_exporta, "resultados/string_arestas.csv", row.names = FALSE, na = "")
+exportar_graphml <- function(n, arquivo) {
+  a <- arestas_exporta[arestas_exporta$confianca_alta & arestas_exporta$gene_a %in% n$gene & arestas_exporta$gene_b %in% n$gene, ]
+  # O GraphML não aceita valores ausentes; o score físico fica só na tabela
+  igraph::write_graph(igraph::graph_from_data_frame(a[, names(a) != "score_fisico"], directed = FALSE, vertices = n), arquivo, format = "graphml")
+}
+exportar_graphml(nos_exporta[nos_exporta$deg_oficial, ], "resultados/string_rede_degs.graphml")
+exportar_graphml(nos_exporta, "resultados/string_rede_exploratoria.graphml")
+```
+
+Dos `r nrow(nos) + nrow(fora_do_string) + nrow(nao_codificadores)` genes com FDR \< 5% em pelo menos um dos modelos, `r nrow(nao_codificadores)` não são codificadores segundo o NCBI (`r italico(nao_codificadores$gene)`) e `r nrow(fora_do_string)` não têm proteína no STRING (`r italico(fora_do_string$gene)`). Os demais formam os nós das redes (@tbl-string-contagem). A consulta foi feita em `r format(as.Date(proteinas$consulta[1]), "%d/%m/%Y")`.
+
+```{r}
+#| label: tbl-string-contagem
+#| echo: false
+#| tbl-cap: "Tamanho das redes do STRING. O número esperado e o p-valor são do teste do próprio STRING, que compara a rede com genes sorteados do genoma."
+
+conectados <- function(a) length(unique(c(a$gene_a, a$gene_b)))
+contagem <- do.call(rbind, lapply(c("DEGs", "exploratoria"), function(g) do.call(rbind, lapply(c(0.7, 0.4), function(s) {
+  a <- arestas[arestas$score >= s & (g == "exploratoria" | arestas$entre_degs), ]
+  x <- ppi[ppi$rede == g & ppi$limiar == s, ]
+  data.frame(if (g == "DEGs") "DEGs (principal)" else "FDR < 5% (exploratória)", decimal(s, 1),
+             if (g == "DEGs") length(oficiais) else nrow(nos), nrow(a), conectados(a), x$expected_number_of_edges, cientifico(x$p_value))
+}))))
+knitr::kable(contagem, align = "lrrrrrr",
+             col.names = c("Rede", "Score mínimo", "Nós", "Arestas", "Nós com alguma aresta", "Arestas esperadas", "p"))
+```
+
+**Rede dos DEGs.** Com score ≥ 0,7, são `r nrow(alta_deg)` arestas entre `r conectados(alta_deg)` dos `r length(oficiais)` DEGs (@fig-string e @tbl-string). Os outros `r length(oficiais) - conectados(alta_deg)` não têm nenhuma ligação de confiança alta com outro DEG.
+
+```{r}
+#| label: fig-string
+#| echo: false
+#| fig-cap: "Rede dos DEGs no STRING. A cor mostra o log2FC (macho / fêmea), com a escala limitada a ±2; a espessura, o score combinado. Linhas contínuas: score ≥ 0,7. Linhas tracejadas: entre 0,4 e 0,7, só como contexto. DEGs sem nenhuma aresta foram omitidos."
+#| fig-width: 10
+#| fig-height: 7.5
+
+# Mesma escala de cor e mesmo tema em todas as redes
+escala_log2fc <- scale_fill_gradient2(low = BIOAIQ_ORANGE, mid = "grey95", high = BIOAIQ_PURPLE, midpoint = 0,
+                                      limits = c(-2, 2), oob = scales::squish, breaks = -2:2,
+                                      labels = c("≤ -2", "-1", "0", "1", "≥ 2"))
+tema_rede <- theme_bioaiq() +
+  theme(axis.title = element_blank(), axis.text = element_blank(), axis.ticks = element_blank(),
+        panel.grid.major = element_blank(), panel.grid.minor = element_blank(), panel.border = element_blank(),
+        legend.position = "right")
+
+# Cada grupo de nós ligados ocupa uma célula de uma grade, para não se sobrepor aos outros
+posicionar <- function(a, n, colunas) {
+  g <- igraph::graph_from_data_frame(a[, c("gene_a", "gene_b")], directed = FALSE, vertices = n["gene"])
+  grupos <- igraph::decompose(g)
+  grupos <- grupos[order(-sapply(grupos, igraph::vcount), sapply(grupos, function(h) min(igraph::V(h)$name)))]
+  do.call(rbind, lapply(seq_along(grupos), function(k) {
+    h <- grupos[[k]]
+    xy <- if (igraph::vcount(h) == 1) matrix(0, 1, 2) else prcomp(igraph::layout_with_kk(h))$x
+    xy <- xy / max(abs(xy), 1e-9) * 0.36
+    data.frame(gene = igraph::V(h)$name, acima = xy[, 2] > 0.1, x = xy[, 1] + (k - 1) %% colunas, y = xy[, 2] - (k - 1) %/% colunas)
+  }))
+}
+desenhar_rede <- function(a, n, colunas = 3) {
+  pos <- merge(n, posicionar(a, n, colunas))
+  pos$rotulo <- ifelse(grepl("^ENSMUSG", pos$gene), pos$nome_string, pos$gene)
+  de <- match(a$gene_a, pos$gene)
+  para <- match(a$gene_b, pos$gene)
+  linhas <- data.frame(x = pos$x[de], y = pos$y[de], xf = pos$x[para], yf = pos$y[para], score = a$score,
+                       tipo = ifelse(a$score >= limiar_string, "≥ 0,7", "0,4 a 0,7"))
+  ggplot(pos, aes(x, y)) +
+    geom_segment(data = linhas, aes(xend = xf, yend = yf, linewidth = score, linetype = tipo), colour = "grey60") +
+    geom_point(aes(fill = log2FC), shape = 21, size = 9, colour = "grey30") +
+    geom_text(aes(y = y + ifelse(acima, 0.11, -0.11), label = rotulo), fontface = "italic", size = 3.8) +
+    escala_log2fc +
+    scale_linewidth_continuous(range = c(0.5, 3), limits = c(0.4, 1), breaks = c(0.4, 0.7, 1),
+                               labels = function(v) decimal(v, 1)) +
+    scale_linetype_manual(values = c("≥ 0,7" = "solid", "0,4 a 0,7" = "22"), breaks = c("≥ 0,7", "0,4 a 0,7")) +
+    scale_x_continuous(expand = expansion(add = 0.25)) +
+    scale_y_continuous(expand = expansion(add = 0.2)) +
+    labs(fill = "log2FC", linewidth = "Score", linetype = "Confiança") +
+    guides(linetype = guide_legend(override.aes = list(linewidth = 1))) +
+    tema_rede
+}
+contexto_deg <- arestas[arestas$entre_degs, ]
+desenhar_rede(contexto_deg, nos[nos$gene %in% c(contexto_deg$gene_a, contexto_deg$gene_b), ])
+```
+
+```{r}
+#| label: tbl-string
+#| echo: false
+#| tbl-cap: "Interações entre DEGs com score ≥ 0,7 e os canais que as sustentam. A coluna Rede física traz o score da rede física do STRING; o traço indica que o par não está nela com score ≥ 0,4."
+
+sinal <- function(g) paste0("*", g, "* (", decimal(nos$log2FC[match(g, nos$gene)], 2), ")")
+knitr::kable(
+  with(alta_deg, data.frame(sinal(gene_a), sinal(gene_b), decimal(score, 2),
+                            decimal(dscore, 2), decimal(escore, 2), decimal(tscore, 2), decimal(ascore, 2),
+                            ifelse(is.na(score_fisico), "–", decimal(score_fisico, 2)))),
+  row.names = FALSE, align = "llrrrrrr",
+  col.names = c("Gene A (log2FC)", "Gene B (log2FC)", "Score", "Bases curadas", "Experimentos", "Texto", "Coexpressão", "Rede física")
+)
+```
+
+**Rede exploratória.** Com todos os genes de FDR \< 5%, são `r nrow(alta)` arestas entre `r conectados(alta)` dos `r nrow(nos)` genes (@fig-string-exploratoria). O número é maior do que o esperado para genes sorteados. Isso indica que os genes têm funções em comum, o que também acontece quando eles vêm de um mesmo tipo de tecido. Não é, portanto, uma prova de efeito do sexo.
+
+```{r}
+#| label: fig-string-exploratoria
+#| echo: false
+#| fig-cap: "Rede exploratória do STRING, score ≥ 0,7: maior grupo de genes ligados entre si. A cor mostra o log2FC, com a escala limitada a ±2, e a espessura, o score. Contorno preto: DEGs."
+#| fig-width: 10
+#| fig-height: 9
+
+g_exp <- igraph::graph_from_data_frame(alta[, c("gene_a", "gene_b", "score")], directed = FALSE)
+grupos_exp <- igraph::components(g_exp)
+maior <- igraph::induced_subgraph(g_exp, grupos_exp$membership == which.max(grupos_exp$csize))
+set.seed(seed_dohad)
+xy <- igraph::layout_with_kk(maior)
+pos_exp <- data.frame(gene = igraph::V(maior)$name, x = xy[, 1], y = xy[, 2])
+pos_exp <- merge(pos_exp, nos)
+a_exp <- alta[alta$gene_a %in% pos_exp$gene, ]
+i_a <- match(a_exp$gene_a, pos_exp$gene)
+i_b <- match(a_exp$gene_b, pos_exp$gene)
+linhas_exp <- data.frame(x = pos_exp$x[i_a], y = pos_exp$y[i_a], xf = pos_exp$x[i_b], yf = pos_exp$y[i_b], score = a_exp$score)
+ggplot(pos_exp, aes(x, y)) +
+  geom_segment(data = linhas_exp, aes(xend = xf, yend = yf, linewidth = score), colour = "grey70") +
+  geom_point(aes(fill = log2FC, colour = deg_oficial), shape = 21, size = 5, stroke = 1) +
+  ggrepel::geom_text_repel(aes(label = gene), size = 3.3, fontface = "italic", seed = seed_dohad, max.overlaps = Inf, box.padding = 0.45, point.padding = 0.4, min.segment.length = 0.3, segment.colour = "grey60") +
+  escala_log2fc +
+  scale_colour_manual(values = c("TRUE" = "black", "FALSE" = "grey75"), guide = "none") +
+  scale_linewidth_continuous(range = c(0.4, 1.8), limits = c(0.7, 1), breaks = c(0.7, 0.85, 1), labels = function(v) decimal(v, 2)) +
+  labs(fill = "log2FC", linewidth = "Score") +
+  tema_rede
+```
+
+#### Leitura das redes
+
+- **Um grupo da via *Wnt*.** *Wnt10a* (ligante), *Fzd2* (receptor) e *Sfrp5* (inibidor secretado) formam um triângulo, e os três estão mais expressos nos machos. Como o grupo reúne um ativador e um inibidor, não é possível dizer se a via está mais ou menos ativa.
+- ***Itgb7* e *Itgbl1*.** A ligação vem das bases curadas. *Itgbl1* codifica uma proteína parecida com uma integrina beta, e a aresta pode refletir essa semelhança, e não uma função conjunta.
+- **Genes com *imprinting*, na rede exploratória.** *Igf2*, *Cdkn1c*, *Mest*, *Dlk1*, *Plagl1* e *Dio3* aparecem ligados e são todos um pouco menos expressos nos machos. São genes em que só a cópia herdada de um dos pais é expressa, e vários participam de uma rede que controla o crescimento do embrião [@varrault2006]. É um tema muito próximo da DOHaD, mas a evidência é fraca: as diferenças são pequenas (\|log2FC\| \< 1), nenhum é DEG e nenhum tem FDR \< 5% no modelo com ajuste. Além disso, *Snrpn*, que também tem *imprinting* e faz parte do grupo, vai na direção oposta.
+
+**Associação não é interação física.** O score combinado reúne vários tipos de evidência, e uma aresta não demonstra que duas proteínas se ligam. A coluna Rede física da @tbl-string mostra os pares que o STRING também coloca em um mesmo complexo. Mesmo nesses, o apoio vem de bases curadas e de outros contextos, e não de um experimento na placenta. A rede também não confirma a GO e o KEGG de forma independente, porque parte do mesmo conhecimento.
+
+**Arquivos para o Cytoscape** [@shannon2003]**:** [nós](resultados/string_nos.csv), [arestas](resultados/string_arestas.csv) (todas com score ≥ 0,4, com as colunas `confianca_alta` e `entre_degs`), [rede dos DEGs](resultados/string_rede_degs.graphml) e [rede exploratória](resultados/string_rede_exploratoria.graphml) em GraphML, com score ≥ 0,7. Para repetir a aparência das figuras, mapeie `log2FC` na cor do nó e `score` na espessura da aresta.
 
 ## Session information
 

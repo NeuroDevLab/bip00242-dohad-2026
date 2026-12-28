@@ -1,0 +1,5 @@
+"rede","limiar","number_of_nodes","number_of_edges","average_node_degree","local_clustering_coefficient","expected_number_of_edges","p_value"
+"DEGs",0.7,55,4,0.15,0.055,1,0.0531
+"DEGs",0.4,55,13,0.47,0.055,5,0.0033
+"exploratoria",0.7,419,133,0.63,0.071,86,1.29e-06
+"exploratoria",0.4,419,587,2.8,0.153,395,1.07e-19

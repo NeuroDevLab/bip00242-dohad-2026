@@ -26,7 +26,8 @@ A exposição ocorre na mãe, portanto a unidade experimental é a ninhada, e ir
 - [x] Expressão diferencial (DESeq2 e limma-voom) e verificação com rótulos embaralhados
 - [x] Enriquecimento funcional (GO)
 - [x] Enriquecimento de vias (KEGG)
-- [ ] Rede de associação entre proteínas (STRING) e genes centrais
+- [x] Rede de associação entre proteínas (STRING)
+- [ ] Genes centrais da rede (hubs)
 - [ ] Predição de microRNAs reguladores
 
 ## Expressão diferencial
@@ -93,6 +94,7 @@ Os testes com rótulos embaralhados levam alguns minutos, por isso os resultados
 ├── includes/permutacao_sexo.csv # Resultado salvo do teste
 ├── includes/permutacao_deg.R   # Teste com os tratamentos embaralhados
 ├── includes/permutacao_deg.csv # Resultado salvo do teste
+├── includes/string_*           # Consulta ao STRING: script e rede salva
 ├── data/                       # Dados locais, fora do Git
 ├── resultados/                 # Tabelas de DEG em CSV, geradas no render, fora do Git
 └── .github/workflows/main.yml  # Renderização e publicação no GitHub Pages
