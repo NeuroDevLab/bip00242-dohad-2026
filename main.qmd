@@ -51,6 +51,8 @@ A hipótese das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD, do in
 
 Neste trabalho, usamos esse conjunto de dados para validar, na prática, os conteúdos da disciplina de Bioinformática para DOHaD. O estudo é adequado a esse objetivo porque reúne uma exposição materna bem definida, um tecido central para a interface entre mãe e feto e um delineamento que permite avaliar diferenças entre os sexos. Ele também traz um desafio típico da área: como a exposição ocorre na mãe, a unidade experimental é a ninhada, e irmãos não podem ser tratados como réplicas independentes. A partir de dados públicos, percorremos as etapas de obtenção dos arquivos, validação das matrizes de contagem e de TPM, conferência dos metadados e definição da estratégia estatística, com código aberto e reprodutível.
 
+**Pergunta e hipótese.** O contraste do nosso grupo é machos × fêmeas no grupo estresse: quais genes têm expressão diferente entre as placentas de irmãos e irmãs expostos ao mesmo estresse materno? Nossa hipótese é que essa diferença vai além dos genes dos cromossomos sexuais e inclui genes ligados à função da placenta, o que seria coerente com os efeitos específicos de cada sexo descritos no estudo original [@maurer2025].
+
 ## Data
 
 ```{r}
@@ -274,7 +276,8 @@ knitr::kable(ninhadas, row.names = FALSE)
 
 Como mostra a @tbl-ninhadas, são 24 amostras de 13 ninhadas (7 controle e 6 estresse). Em 11 delas há um par de irmãos, sempre uma fêmea e um macho. A estratégia depende do contraste:
 
-- **Estresse vs. controle dentro de cada sexo (análise principal):** há uma amostra por ninhada, ou seja, 6 ninhadas independentes por grupo. Não é preciso agregar.
+- **Machos vs. fêmeas no grupo estresse (contraste principal):** são 6 ninhadas, cada uma com uma fêmea e um macho. Os irmãos são comparados dentro da própria ninhada, que entra no modelo como efeito fixo (análise pareada).
+- **Estresse vs. controle dentro de cada sexo (análise complementar):** há uma amostra por ninhada, ou seja, 6 ninhadas independentes por grupo. Não é preciso agregar.
 - **Efeito do estresse com os dois sexos juntos e interação sexo × estresse:** irmãos entram no mesmo modelo. A ninhada é tratada como efeito aleatório (bloco), com a correlação entre irmãos estimada por `duplicateCorrelation` (limma). As 24 amostras não são tratadas como 24 exposições independentes.
 
 A ninhada não pode entrar como efeito fixo junto com o tratamento, porque cada ninhada recebeu um único tratamento e os dois efeitos ficariam confundidos.
@@ -362,14 +365,18 @@ O filtro usa as contagens brutas de cada amostra, e a linha tracejada está na e
 
 ### Análise de expressão diferencial
 
-Usamos os genes que passaram pelo filtro e dois modelos para cada contraste:
+O contraste principal compara machos e fêmeas do grupo estresse com o DESeq2 (teste de Wald), no modelo pareado `~ ninhada + sexo`. A fêmea é a referência: valores positivos de log2FC (UP) indicam maior expressão nos machos. Como análise de sensibilidade, repetimos o modelo com os escores de decídua e de saco vitelino, descritos abaixo. Esse ajuste custa caro em um conjunto tão pequeno: com 12 amostras, restam 5 graus de liberdade no modelo pareado e só 3 com os escores.
+
+Essa comparação descreve a diferença entre os sexos **no estresse**. Ela não mostra que a resposta ao estresse difere entre os sexos, o que exige o teste de interação sexo × estresse.
+
+Na análise complementar, de estresse vs. controle, usamos os mesmos genes e dois modelos para cada contraste:
 
 - **Sem ajuste:** considera só o tratamento e estima o efeito total do estresse.
 - **Com ajuste:** inclui também os escores de decídua e de saco vitelino, porque a composição do tecido foi a maior fonte de variação na PCA.
 
 Nenhum dos dois é suficiente sozinho. Sem ajuste, diferenças de dissecção podem parecer efeito do estresse. Com ajuste, um efeito real do estresse sobre a decídua seria removido, e os escores vêm dos mesmos dados de expressão. Por isso, damos mais peso aos genes significativos nos dois modelos e na mesma direção.
 
-Os contrastes dentro de cada sexo usam o DESeq2 (teste de Wald). O efeito com os dois sexos juntos e a interação sexo × estresse usam o limma-voom, com a ninhada como bloco. O controle é a referência: valores positivos de log2FC indicam maior expressão no grupo estresse.
+Os contrastes de estresse vs. controle dentro de cada sexo também usam o DESeq2. O efeito com os dois sexos juntos e a interação sexo × estresse usam o limma-voom, com a ninhada como bloco. Nesses contrastes, o controle é a referência: valores positivos de log2FC indicam maior expressão no grupo estresse.
 
 O DESeq2 recebe as contagens brutas e faz a normalização internamente. Um gene é considerado diferencialmente expresso (DEG) com FDR (Benjamini-Hochberg) menor que 5% **e** \|log2FC\| ≥ 1, ou seja, expressão pelo menos duas vezes maior ou menor. O critério é o mesmo em todos os contrastes. O horário de coleta (ZT) não consta nos metadados usados e, por isso, não entrou como covariável.
 
@@ -673,10 +680,10 @@ ggplot(fatores_df, aes(pc, fator, fill = r2)) +
 
 **Amostras discrepantes.** Nenhuma amostra foi excluída. `R7_1`, `R8_2` e `N3_16` se afastam por uma razão plausível, a menor quantidade de decídua, e têm profundidade e número de genes detectados semelhantes aos das demais (@tbl-amostras). As três são fêmeas, então a composição do tecido deve ser considerada na análise diferencial, principalmente no contraste entre fêmeas. A diferença das ninhadas `N1` e `N2` no PC3 também merece atenção.
 
-### Expressão diferencial: estresse vs. controle
+### Expressão diferencial: machos vs. fêmeas no estresse
 
 ```{r}
-#| label: deg
+#| label: deg-sexo
 #| echo: false
 #| message: false
 #| warning: false
@@ -692,6 +699,271 @@ meta_deg$tratamento    <- factor(meta$tratamento, levels = c("Ctrl", "Stress"))
 meta_deg$decidua       <- as.vector(scale(escore(marcadores[["Decídua"]])))
 meta_deg$saco_vitelino <- as.vector(scale(escore(marcadores[["Saco vitelino"]])))
 contagens_deg <- as.matrix(counts[manter, ])
+
+nomes_deg <- AnnotationDbi::mapIds(org.Mm.eg.db::org.Mm.eg.db, keys = rownames(contagens_deg), column = "SYMBOL", keytype = "ENSEMBL")
+
+# Formatação dos números no texto e nas tabelas
+milhar <- function(x) format(x, big.mark = ".", decimal.mark = ",", trim = TRUE)
+cientifico <- function(x) formatC(x, format = "e", digits = 1, decimal.mark = ",")
+decimal <- function(x, n) formatC(x, format = "f", digits = n, decimal.mark = ",", big.mark = ".")
+quantos <- function(n) if (n == 0) "nenhum gene" else paste(n, if (n == 1) "gene" else "genes")
+
+# Somente o grupo estresse: 6 ninhadas, cada uma com uma fêmea e um macho
+no_estresse    <- meta_deg$tratamento == "Stress"
+contagens_sexo <- contagens_deg[, no_estresse]
+meta_sexo      <- droplevels(meta_deg[no_estresse, ])
+meta_sexo$ninhada <- factor(meta_sexo$ninhada)
+meta_sexo$sexo    <- factor(meta_sexo$sexo, levels = c("Female", "Male"))
+stopifnot("Ninhada sem o par fêmea e macho" = all(table(meta_sexo$ninhada, meta_sexo$sexo) == 1))
+
+modelos_sexo <- list(
+  "Pareado"            = ~ ninhada + sexo,
+  "Pareado com ajuste" = ~ ninhada + decidua + saco_vitelino + sexo
+)
+ajustar_sexo <- function(formula, amostras = rep(TRUE, ncol(contagens_sexo))) {
+  ajuste <- DESeq2::DESeq(quiet = TRUE, DESeq2::DESeqDataSetFromMatrix(
+    contagens_sexo[, amostras], droplevels(meta_sexo[amostras, ]), formula))
+  r <- DESeq2::results(ajuste, contrast = c("sexo", "Male", "Female"), alpha = fdr)
+  data.frame(id = rownames(r), baseMean = r$baseMean, log2FC = r$log2FoldChange, p = r$pvalue, fdr = r$padj)
+}
+# FDR ausente: gene descartado pelo DESeq2 (baixa expressão ou valor extremo)
+marcar_deg <- function(x) {
+  x$sig_fdr <- !is.na(x$fdr) & x$fdr < fdr
+  x$sig     <- x$sig_fdr & abs(x$log2FC) >= lfc_minimo
+  x
+}
+
+deg_mf <- do.call(rbind, lapply(names(modelos_sexo), function(m) {
+  data.frame(modelo = m, marcar_deg(ajustar_sexo(modelos_sexo[[m]])))
+}))
+deg_mf$modelo <- factor(deg_mf$modelo, levels = names(modelos_sexo))
+deg_mf$gene   <- ifelse(is.na(nomes_deg[deg_mf$id]), deg_mf$id, nomes_deg[deg_mf$id])
+
+# Cromossomo de cada gene, para separar os genes do X dos autossômicos
+cromossomo <- suppressMessages(AnnotationDbi::mapIds(org.Mm.eg.db::org.Mm.eg.db, keys = rownames(counts), column = "CHR", keytype = "ENSEMBL"))
+deg_mf$cromossomo <- cromossomo[deg_mf$id]
+
+mf_par <- subset(deg_mf, modelo == "Pareado")
+mf_aj  <- subset(deg_mf, modelo == "Pareado com ajuste")
+stopifnot(identical(mf_par$id, mf_aj$id))
+# Genes significativos nos dois modelos e na mesma direção
+mesma_direcao <- sign(mf_par$log2FC) == sign(mf_aj$log2FC)
+deg_dois <- which(mf_par$sig & mf_aj$sig & mesma_direcao)
+fdr_dois <- which(mf_par$sig_fdr & mf_aj$sig_fdr & mesma_direcao)
+fdr_dois <- fdr_dois[order(mf_par$fdr[fdr_dois])]
+
+# Nomes em itálico, separados por vírgula
+italico <- function(x) paste0("*", x, "*", collapse = ", ")
+```
+
+```{r}
+#| label: tbl-deg-sexo
+#| echo: false
+#| tbl-cap: "Machos vs. fêmeas no grupo estresse: genes testados e significativos. DEG: FDR < 5% e |log2FC| ≥ 1. UP / DOWN: mais / menos expressos nos machos."
+
+knitr::kable(
+  do.call(rbind, lapply(levels(deg_mf$modelo), function(m) {
+    x <- subset(deg_mf, modelo == m)
+    data.frame(m, milhar(sum(!is.na(x$p))), milhar(sum(!is.na(x$fdr))), sum(x$sig_fdr), sum(x$sig),
+               paste(sum(x$sig & x$log2FC > 0), "/", sum(x$sig & x$log2FC < 0)))
+  })),
+  col.names = c("Modelo", "Testados", "Com FDR calculado", "FDR < 5%", "DEGs", "UP / DOWN"),
+  row.names = FALSE, align = "lrrrrr"
+)
+```
+
+No modelo pareado, `r sum(mf_par$sig)` genes são DEGs entre machos e fêmeas do grupo estresse, quase todos mais expressos nos machos (@tbl-deg-sexo). Com o ajuste pela composição do tecido, restam `r sum(mf_aj$sig)`, e `r if (length(deg_dois) == 0) "nenhum gene é DEG" else paste(quantos(length(deg_dois)), "DEG")` nos dois modelos. Por isso, esta lista não deve ser lida como um efeito do sexo sobre a placenta sem os cuidados descritos abaixo.
+
+```{r}
+#| label: fig-volcano-sexo
+#| echo: false
+#| warning: false
+#| fig-cap: "Volcano plot de machos vs. fêmeas no grupo estresse, sem e com ajuste pela composição do tecido. Os nomes indicam os 10 DEGs de menor p-valor em cada modelo. Linhas tracejadas: |log2FC| = 1."
+#| fig-width: 9
+#| fig-height: 5.5
+
+classes_mf <- c("UP nos machos", "DOWN nos machos", "FDR < 5%, efeito menor", "Não significativo")
+volcano_mf <- subset(deg_mf, !is.na(p))
+volcano_mf$classe <- factor(
+  ifelse(volcano_mf$sig, ifelse(volcano_mf$log2FC > 0, classes_mf[1], classes_mf[2]),
+         ifelse(volcano_mf$sig_fdr, classes_mf[3], classes_mf[4])),
+  levels = classes_mf)
+nomeados <- do.call(rbind, lapply(split(subset(volcano_mf, sig), ~ modelo), function(x) head(x[order(x$p), ], 10)))
+
+ggplot(volcano_mf[order(volcano_mf$sig_fdr), ], aes(log2FC, -log10(p), colour = classe)) +
+  geom_vline(xintercept = c(-1, 1) * lfc_minimo, linetype = "dashed", colour = "grey50") +
+  geom_point(aes(size = sig_fdr, alpha = sig_fdr)) +
+  ggrepel::geom_text_repel(data = nomeados, aes(label = gene), colour = "black", size = 3.4, fontface = "italic", seed = seed_dohad, max.overlaps = Inf, box.padding = 0.3, min.segment.length = 0, segment.colour = "grey40", segment.size = 0.3, direction = "y", nudge_x = ifelse(nomeados$log2FC > 0, 6, -6), hjust = ifelse(nomeados$log2FC > 0, 0, 1)) +
+  facet_wrap(~ modelo) +
+  scale_colour_manual(values = setNames(c(BIOAIQ_PURPLE, BIOAIQ_ORANGE, BIOAIQ_BLUE, "grey75"), classes_mf)) +
+  scale_size_manual(values = c("TRUE" = 1.8, "FALSE" = 0.6), guide = "none") +
+  scale_alpha_manual(values = c("TRUE" = 1, "FALSE" = 0.4), guide = "none") +
+  guides(colour = guide_legend(override.aes = list(size = 3, alpha = 1))) +
+  labs(x = "log2 fold change (macho / fêmea)", y = "-log10(p)", colour = NULL) +
+  theme_bioaiq(legend_position = "bottom")
+```
+
+#### Listas UP e DOWN no contraste entre os sexos
+
+```{r}
+#| label: tbl-deg-sexo-lista
+#| echo: false
+#| tbl-cap: "Todos os DEGs de machos vs. fêmeas no grupo estresse. UP: mais expresso nos machos. DOWN: menos expresso."
+
+lista_mf <- subset(deg_mf, sig)
+lista_mf$direcao <- ifelse(lista_mf$log2FC > 0, "UP", "DOWN")
+lista_mf <- lista_mf[order(lista_mf$modelo, -sign(lista_mf$log2FC), lista_mf$fdr), ]
+knitr::kable(
+  with(lista_mf, data.frame(modelo, direcao, paste0("*", gene, "*"), ifelse(is.na(cromossomo), "–", cromossomo),
+                            decimal(baseMean, 1), decimal(log2FC, 2), cientifico(p), cientifico(fdr))),
+  col.names = c("Modelo", "Lista", "Gene", "Cromossomo", "baseMean", "log2FC", "p-valor", "padj"),
+  row.names = FALSE, align = "llllrrrr"
+)
+
+# Tabela completa do DESeq2 (todos os genes), um CSV por modelo.
+# O workflow copia a pasta resultados/ para o site.
+dir.create("resultados", showWarnings = FALSE)
+colunas <- c(id = "ensembl", gene = "gene", baseMean = "baseMean", log2FC = "log2FC", p = "pvalue", fdr = "padj")
+csv_mf <- c("Pareado" = "resultados/deg_machos_vs_femeas_estresse_pareado.csv",
+            "Pareado com ajuste" = "resultados/deg_machos_vs_femeas_estresse_pareado_com_ajuste.csv")
+for (m in names(csv_mf)) {
+  x <- subset(deg_mf, modelo == m)
+  saida <- setNames(x[, names(colunas)], colunas)
+  saida$cromossomo <- x$cromossomo
+  saida$lista <- ifelse(!x$sig, "", ifelse(x$log2FC > 0, "UP", "DOWN"))
+  write.csv(saida[order(saida$pvalue), ], csv_mf[[m]], row.names = FALSE, na = "")
+}
+```
+
+A tabela completa, com todos os genes testados, está disponível em CSV: `r paste0("[", tolower(names(csv_mf)), "](", csv_mf, ")", collapse = "; ")`.
+
+#### Heatmap dos DEGs entre os sexos
+
+```{r}
+#| label: fig-heatmap-sexo
+#| echo: false
+#| fig-cap: "Expressão dos DEGs do modelo pareado nas amostras do grupo estresse (VST, padronizada por gene). As ninhadas estão na mesma ordem nos dois painéis."
+#| fig-width: 9
+#| fig-height: 11
+
+ids_mf <- mf_par$id[mf_par$sig]
+z_mf <- t(scale(t(vst_exp[ids_mf, no_estresse])))
+nome_mf <- setNames(mf_par$gene, mf_par$id)[ids_mf]
+# Genes com perfil parecido ficam próximos
+ordem_mf <- hclust(dist(z_mf))$order
+heatmap_mf <- data.frame(
+  gene    = factor(rep(nome_mf, times = ncol(z_mf)), levels = nome_mf[ordem_mf]),
+  ninhada = rep(meta_sexo$ninhada, each = length(ids_mf)),
+  sexo    = rep(ifelse(meta_sexo$sexo == "Female", "Fêmeas", "Machos"), each = length(ids_mf)),
+  z       = as.vector(z_mf)
+)
+ggplot(heatmap_mf, aes(ninhada, gene, fill = z)) +
+  geom_tile(colour = "white", linewidth = 0.5) +
+  facet_grid(~ sexo) +
+  scale_fill_gradient2(low = BIOAIQ_ORANGE, mid = "grey95", high = BIOAIQ_PURPLE, midpoint = 0) +
+  labs(x = "Ninhada", y = NULL, fill = "Expressão\n(z-score)") +
+  theme_bioaiq() +
+  theme(panel.grid.major = element_blank(), axis.text.y = element_text(face = "italic", size = 9))
+```
+
+Na @fig-heatmap-sexo, a diferença não é a mesma em todas as ninhadas. O contraste mais forte vem das fêmeas de `R7` e `R8`, com expressão muito baixa na maior parte dos genes, enquanto as demais fêmeas se parecem mais com os machos.
+
+#### O que pode explicar a diferença entre os sexos
+
+```{r}
+#| label: fig-decidua-pares
+#| echo: false
+#| fig-cap: "Escore de decídua dos irmãos de cada ninhada do grupo estresse. Cada linha une a fêmea e o macho da mesma ninhada."
+#| fig-width: 7
+#| fig-height: 4.5
+
+pares_mf <- data.frame(ninhada = meta_sexo$ninhada, decidua = meta_sexo$decidua,
+                       sexo = factor(ifelse(meta_sexo$sexo == "Female", "Fêmea", "Macho"), levels = c("Fêmea", "Macho")))
+pares_mf$destaque <- pares_mf$ninhada %in% c("R7", "R8")
+# Diferença macho - fêmea do escore em cada ninhada
+dif_decidua <- with(pares_mf, tapply(decidua[sexo == "Macho"], ninhada[sexo == "Macho"], sum) -
+                              tapply(decidua[sexo == "Fêmea"], ninhada[sexo == "Fêmea"], sum))
+
+# Os DEGs acompanham a decídua? Medimos só nas 12 amostras controle, que não entraram no contraste
+expr_ctrl <- edgeR::cpm(contagens_deg, log = TRUE)[, !no_estresse]
+rho_ctrl <- apply(expr_ctrl, 1, function(v) cor(v, meta_deg$decidua[!no_estresse], method = "spearman"))
+pct_decidua <- function(ids) round(100 * mean(rho_ctrl[ids] > 0.5))
+
+# Mesmo modelo pareado, sem as duas ninhadas com fêmeas de pouca decídua
+sem_r7r8 <- marcar_deg(ajustar_sexo(modelos_sexo[["Pareado"]], !meta_sexo$ninhada %in% c("R7", "R8")))
+
+ggplot(pares_mf, aes(sexo, decidua, group = ninhada, colour = destaque)) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 3) +
+  ggrepel::geom_text_repel(data = subset(pares_mf, sexo == "Macho"), aes(label = ninhada), size = 3.8, nudge_x = 0.12, direction = "y", hjust = 0, seed = seed_dohad, show.legend = FALSE) +
+  scale_colour_manual(values = c("TRUE" = BIOAIQ_ORANGE, "FALSE" = BIOAIQ_PURPLE), guide = "none") +
+  labs(x = NULL, y = "Escore de decídua (z-score)") +
+  theme_bioaiq()
+```
+
+- **Os sexos diferem na quantidade de decídua amostrada.** Em `r sum(dif_decidua > 0)` das 6 ninhadas, o macho tem escore de decídua maior do que a irmã, e a diferença é muito grande em `R7` e `R8` (@fig-decidua-pares). A decídua é tecido materno, então a explicação mais provável é a dissecção, e não o sexo do feto. Os dados não permitem confirmar isso.
+- **Os DEGs acompanham a decídua.** Nas 12 amostras controle, que não entraram neste contraste, `r pct_decidua(ids_mf)`% dos DEGs têm correlação maior que 0,5 com o escore de decídua, contra `r pct_decidua(rownames(contagens_deg))`% de todos os genes testados. Sem as ninhadas `R7` e `R8`, os DEGs caem de `r sum(mf_par$sig)` para `r sum(sem_r7r8$sig)`. Parte dessa queda se deve ao número menor de amostras. As duas ninhadas continuam na análise principal, porque não excluímos amostras com base na PCA.
+- **As diferenças mais estáveis são pequenas.** Têm FDR \< 5% nos dois modelos, na mesma direção, `r quantos(length(fdr_dois))`: `r italico(mf_par$gene[fdr_dois])`. Nenhum deles chega a \|log2FC\| ≥ 1 nos dois modelos, então não são DEGs pelo nosso critério.
+- **O cromossomo X se comporta como esperado.** *Eif2s3x* e *Kdm5c* são menos expressos nos machos, com log2FC de `r decimal(mf_par$log2FC[mf_par$gene == "Eif2s3x"], 2)` e `r decimal(mf_par$log2FC[mf_par$gene == "Kdm5c"], 2)`. Os dois escapam da inativação do X em camundongos [@berletch2015], ou seja, as fêmeas expressam as duas cópias. Isso indica que o modelo detecta diferenças reais entre os sexos, e que elas podem ficar abaixo do corte de log2FC.
+- **Os genes do cromossomo Y não puderam ser testados.** O arquivo de contagens do GEO tem `r milhar(nrow(counts))` genes e `r if (any(cromossomo %in% "Y")) "poucos" else "nenhum"` do cromossomo Y. Também não inclui o *Xist*. Genes do Y, como *Ddx3y*, aparecem só na tabela de TPM (@fig-ddx3y), que não serve de entrada para o DESeq2. Por isso, os marcadores clássicos de sexo faltam na lista de DEGs por ausência no arquivo, e não por falta de diferença.
+- **O log2FC mais alto não é o mais confiável.** O maior valor absoluto, `r decimal(max(abs(mf_par$log2FC[mf_par$sig])), 1)`, é de `r with(subset(mf_par, sig), paste0("*", gene[which.max(abs(log2FC))], "*"))`, um gene com contagem média de apenas `r with(subset(mf_par, sig), decimal(baseMean[which.max(abs(log2FC))], 0))`, em que a direção da diferença muda entre as ninhadas.
+- **O lote não é conhecido.** Os registros das amostras no GEO informam só o modelo do sequenciador (Illumina NovaSeq 6000), igual para todas. Não há corrida nem lote, então não foi possível avaliar esse efeito.
+
+#### Teste com os sexos trocados dentro da ninhada
+
+Para saber quantos genes o modelo aponta quando o rótulo não corresponde ao sexo, repetimos a análise trocando os rótulos dos dois irmãos em algumas ninhadas. Com 6 pares há 31 trocas distintas, além dos rótulos reais, e usamos todas.
+
+```{r}
+#| label: fig-permutacao-sexo
+#| echo: false
+#| message: false
+#| fig-cap: "DEGs com os sexos trocados dentro de parte das ninhadas (cada ponto cinza é uma das 31 trocas) e com os rótulos reais (losango)."
+#| fig-width: 9
+#| fig-height: 3.6
+
+# O cálculo leva alguns minutos, por isso o resultado fica salvo em um CSV.
+# Se a análise mudar (filtro, modelos, FDR ou log2FC), apague o CSV e renderize de novo.
+if (!file.exists("includes/permutacao_sexo.csv")) {
+  source("includes/permutacao_sexo.R")
+}
+troca_sexo <- read.csv("includes/permutacao_sexo.csv")
+reais_mf <- data.frame(modelo = names(modelos_sexo), genes = c(sum(mf_par$sig), sum(mf_aj$sig)))
+# Trocas com pelo menos tantos genes quanto os rótulos reais
+trocas_acima <- function(m) {
+  x <- troca_sexo$genes[troca_sexo$modelo == m]
+  paste(sum(x >= reais_mf$genes[reais_mf$modelo == m]), "de", length(x))
+}
+maior_troca <- with(subset(troca_sexo, modelo == "Pareado"), list(genes = max(genes), ninhadas = ninhadas_trocadas[which.max(genes)]))
+
+pontos_mf <- rbind(data.frame(troca_sexo[, c("modelo", "genes")], tipo = "Sexos trocados"),
+                   data.frame(reais_mf, tipo = "Rótulos reais"))
+pontos_mf$modelo <- factor(pontos_mf$modelo, levels = rev(names(modelos_sexo)))
+pontos_mf$tipo   <- factor(pontos_mf$tipo, levels = c("Sexos trocados", "Rótulos reais"))
+
+ggplot(pontos_mf, aes(genes, modelo, shape = tipo)) +
+  geom_point(data = subset(pontos_mf, tipo == "Sexos trocados"), fill = "grey45", size = 2.5, alpha = 0.6, colour = "white", position = position_jitter(width = 0, height = 0.22, seed = seed_dohad)) +
+  geom_point(data = subset(pontos_mf, tipo == "Rótulos reais"), aes(fill = modelo), size = 5, colour = "white") +
+  scale_x_continuous(transform = scales::pseudo_log_trans(base = 10), breaks = c(0, 1, 3, 10, 30, 100)) +
+  scale_fill_manual(values = setNames(c(BIOAIQ_PURPLE, BIOAIQ_GREEN), names(modelos_sexo)), guide = "none") +
+  scale_shape_manual(values = c("Sexos trocados" = 21, "Rótulos reais" = 23)) +
+  guides(shape = guide_legend(override.aes = list(size = 4, alpha = 1, fill = "grey45"))) +
+  labs(x = "DEGs (escala log)", y = NULL, shape = NULL) +
+  theme_bioaiq(legend_position = "bottom")
+```
+
+O número de trocas com tantos DEGs quanto os rótulos reais, ou mais, foi de `r trocas_acima("Pareado")` no modelo pareado (@fig-permutacao-sexo). À primeira vista, isso indicaria uma diferença real entre os sexos. Mas a troca que supera os rótulos reais, com `r maior_troca$genes` DEGs, inverte só a ninhada `r maior_troca$ninhadas`, a única em que a fêmea tem mais decídua do que o macho. Ela separa, em todos os pares, o irmão com mais decídua do irmão com menos. Ou seja, o número de DEGs aumenta quando os grupos se alinham melhor com a decídua do que com o sexo.
+
+Com o ajuste, foram `r trocas_acima("Pareado com ajuste")`, e o resultado não se destaca do acaso.
+
+**Conclusão desta etapa.** Os dados mostram diferenças pequenas e coerentes em genes do cromossomo X, mas a maior parte dos DEGs entre machos e fêmeas no estresse pode ser explicada pela quantidade de decídua em cada amostra. Isso não prova que não haja diferença entre os sexos: sexo e decídua estão parcialmente confundidos, e com 6 pares não é possível separá-los com segurança.
+
+### Expressão diferencial: estresse vs. controle (análise complementar)
+
+```{r}
+#| label: deg
+#| echo: false
+#| message: false
+#| warning: false
 
 modelos <- list(
   "Sem ajuste" = ~ tratamento,
@@ -741,7 +1013,6 @@ deg$modelo    <- factor(deg$modelo, levels = names(modelos))
 deg$sig_fdr <- !is.na(deg$fdr) & deg$fdr < fdr
 deg$sig     <- deg$sig_fdr & abs(deg$log2FC) >= lfc_minimo
 
-nomes_deg <- AnnotationDbi::mapIds(org.Mm.eg.db::org.Mm.eg.db, keys = rownames(contagens_deg), column = "SYMBOL", keytype = "ENSEMBL")
 deg$gene <- ifelse(is.na(nomes_deg[deg$id]), deg$id, nomes_deg[deg$id])
 
 # Genes significativos nos dois modelos e na mesma direção
@@ -754,7 +1025,6 @@ comuns <- subset(largo, sign(log2FC_sem) == sign(log2FC_com))
 comuns <- comuns[order(comuns$contraste, comuns$fdr_com), ]
 n_comuns <- table(comuns$contraste)
 n_sig <- function(ct, m) sum(deg$sig[deg$contraste == ct & deg$modelo == m])
-quantos <- function(n) if (n == 0) "nenhum gene" else paste(n, if (n == 1) "gene" else "genes")
 ```
 
 ```{r}
@@ -762,7 +1032,6 @@ quantos <- function(n) if (n == 0) "nenhum gene" else paste(n, if (n == 1) "gene
 #| echo: false
 #| tbl-cap: "Genes testados e significativos em cada contraste e modelo. DEG: FDR < 5% e |log2FC| ≥ 1. UP / DOWN: mais / menos expressos no estresse."
 
-milhar <- function(x) format(x, big.mark = ".", decimal.mark = ",", trim = TRUE)
 resumo_deg <- do.call(rbind, lapply(levels(deg$contraste), function(ct) {
   do.call(rbind, lapply(levels(deg$modelo), function(m) {
     x <- subset(deg, contraste == ct & modelo == m)
@@ -818,9 +1087,6 @@ ggplot(volcano[order(volcano$sig_fdr), ], aes(log2FC, -log10(p), colour = classe
 #| echo: false
 #| tbl-cap: "Todos os DEGs, por contraste e modelo. UP: mais expresso no estresse. DOWN: menos expresso."
 
-cientifico <- function(x) formatC(x, format = "e", digits = 1, decimal.mark = ",")
-decimal <- function(x, n) formatC(x, format = "f", digits = n, decimal.mark = ",", big.mark = ".")
-
 lista_deg <- subset(deg, contraste %in% names(sexos) & sig)
 lista_deg$direcao <- ifelse(lista_deg$log2FC > 0, "UP", "DOWN")
 lista_deg <- lista_deg[order(lista_deg$contraste, lista_deg$modelo, -sign(lista_deg$log2FC), lista_deg$fdr), ]
@@ -833,8 +1099,6 @@ knitr::kable(
 
 # Tabela completa do DESeq2 (todos os genes), um CSV por contraste e modelo.
 # O workflow copia a pasta resultados/ para o site.
-dir.create("resultados", showWarnings = FALSE)
-colunas <- c(id = "ensembl", gene = "gene", baseMean = "baseMean", log2FC = "log2FC", p = "pvalue", fdr = "padj")
 arquivos_deg <- expand.grid(modelo = names(modelos), contraste = names(sexos), stringsAsFactors = FALSE)
 arquivos_deg$csv <- paste0("resultados/deg_", c(Female = "femeas", Male = "machos")[sexos[arquivos_deg$contraste]],
                            "_", gsub(" ", "_", tolower(arquivos_deg$modelo)), ".csv")
