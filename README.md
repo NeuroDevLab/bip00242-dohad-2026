@@ -28,7 +28,7 @@ A exposição ocorre na mãe, portanto a unidade experimental é a ninhada, e ir
 - [x] Enriquecimento de vias (KEGG)
 - [x] Rede de associação entre proteínas (STRING)
 - [x] Genes centrais da rede (hubs)
-- [ ] Predição de microRNAs reguladores
+- [x] Predição de microRNAs reguladores
 
 ## Expressão diferencial
 
@@ -76,7 +76,7 @@ Você precisa do [R](https://www.r-project.org/), do [Quarto](https://quarto.org
 quarto render main.qmd
 ```
 
-O resultado é o arquivo `main.html`, que pode ser aberto em qualquer navegador. As tabelas completas da expressão diferencial, com todos os genes, são salvas em CSV na pasta `resultados/`.
+O resultado é o arquivo `main.html`, que pode ser aberto em qualquer navegador. Os metadados organizados e as tabelas de expressão diferencial, GO, KEGG, rede, hubs e microRNAs são salvos na pasta `resultados/`.
 
 Na primeira execução, [`includes/packages.R`](includes/packages.R) instala os pacotes que faltam, vindos do CRAN, do Bioconductor e do GitHub, e o relatório baixa os dados do GEO para `data/raw/`. Por isso, ela demora mais que as seguintes.
 
@@ -95,8 +95,9 @@ Os testes com rótulos embaralhados levam alguns minutos, por isso os resultados
 ├── includes/permutacao_deg.R   # Teste com os tratamentos embaralhados
 ├── includes/permutacao_deg.csv # Resultado salvo do teste
 ├── includes/string_*           # Consulta ao STRING: script e rede salva
+├── includes/mirna*             # Consulta de microRNAs: script, resultado salvo e conferência dos artigos
 ├── data/                       # Dados locais, fora do Git
-├── resultados/                 # Tabelas de DEG em CSV, geradas no render, fora do Git
+├── resultados/                 # Tabelas e redes geradas no render, fora do Git
 └── .github/workflows/main.yml  # Renderização e publicação no GitHub Pages
 ```
 

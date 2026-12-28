@@ -409,6 +409,21 @@ Ordenamos os genes pelo grau, que é o número de arestas de cada um com score �
 
 O grau foi calculado no R, com o igraph. Ele é uma contagem de arestas, então o valor de *Degree* do NetworkAnalyzer ou do cytoHubba, no Cytoscape, para a mesma rede deve ser igual. Os arquivos exportados permitem conferir.
 
+### MicroRNAs que podem regular os genes
+
+**Genes.** Partimos dos hubs das duas redes e dos DEGs do modelo com ajuste presentes no STRING. Os demais DEGs ficaram de fora para manter a busca focada.
+
+**Previsão.** Usamos o TargetScan 8 para camundongo [@agarwal2015; @mcgeary2019], consultado pelo pacote multiMiR [@ru2014]. O score é o *context++*, uma estimativa do log2FC do mRNA causado pelo microRNA: quanto mais negativo, maior a repressão prevista. Um par é candidato quando tem score ≤ -0,2 (redução prevista de cerca de 13% ou mais) e atende a pelo menos um destes critérios:
+
+- o sítio é conservado entre espécies, segundo o TargetScan;
+- o miRDB 6 [@chen2020], um segundo algoritmo, também prevê o par, com score ≥ 80.
+
+O multiMiR informa o score e a conservação do sítio, mas não a posição nem o tipo (8mer, 7mer).
+
+**Evidência prévia.** Consultamos o miRTarBase 9 [@huang2022], também pelo multiMiR, para saber se algum par já foi testado e com que método. O miRTarBase chama de forte a evidência de ensaio repórter, *western blot* ou qPCR, e de fraca a de métodos em larga escala, como CLIP-Seq, microarranjos e sequenciamento. Para cada par com ensaio direto, lemos o resumo do artigo citado no PubMed, para conferir se ele trata mesmo daquele microRNA e daquele gene.
+
+Os dados deste estudo são de RNA-Seq convencional, que não mede microRNAs. Por isso, não inferimos expressão diferencial nem atividade deles.
+
 ## Results
 
 ### Análise de componentes principais (PCA)
@@ -726,6 +741,11 @@ cientifico <- function(x) formatC(x, format = "e", digits = 1, decimal.mark = ",
 decimal <- function(x, n) formatC(x, format = "f", digits = n, decimal.mark = ",", big.mark = ".")
 quantos <- function(n) if (n == 0) "nenhum gene" else paste(n, if (n == 1) "gene" else "genes")
 
+# Metadados organizados, com as amostras do contraste principal identificadas
+dir.create("resultados", showWarnings = FALSE)
+write.csv(data.frame(amostra = rownames(meta_deg), meta_deg, contraste_principal = meta_deg$tratamento == "Stress"),
+          "resultados/metadados.csv", row.names = FALSE)
+
 # Somente o grupo estresse: 6 ninhadas, cada uma com uma fêmea e um macho
 no_estresse    <- meta_deg$tratamento == "Stress"
 contagens_sexo <- contagens_deg[, no_estresse]
@@ -840,7 +860,6 @@ knitr::kable(
 
 # Tabela completa do DESeq2 (todos os genes), um CSV por modelo.
 # O workflow copia a pasta resultados/ para o site.
-dir.create("resultados", showWarnings = FALSE)
 colunas <- c(id = "ensembl", gene = "gene", baseMean = "baseMean", log2FC = "log2FC", p = "pvalue", fdr = "padj")
 csv_mf <- c("Pareado" = "resultados/deg_machos_vs_femeas_estresse_pareado.csv",
             "Pareado com ajuste" = "resultados/deg_machos_vs_femeas_estresse_pareado_com_ajuste.csv")
@@ -853,7 +872,7 @@ for (m in names(csv_mf)) {
 }
 ```
 
-A tabela completa, com todos os genes testados, está disponível em CSV: `r paste0("[", tolower(names(csv_mf)), "](", csv_mf, ")", collapse = "; ")`.
+A tabela completa, com todos os genes testados, está disponível em CSV: `r paste0("[", tolower(names(csv_mf)), "](", csv_mf, ")", collapse = "; ")`. Os [metadados organizados](resultados/metadados.csv) trazem sexo, tratamento, ninhada e escores de cada amostra.
 
 #### Heatmap dos DEGs entre os sexos
 
@@ -1910,6 +1929,182 @@ knitr::kable(
 - **Integrinas e *Tgfb1* (mais expressos nos machos).** Participam da adesão à matriz extracelular, o mesmo tema dos termos GO dos genes UP.
 
 **O que o grau não mostra.** O grau conta associações já conhecidas entre proteínas, e genes muito estudados, como *Tgfb1* e *Cdh1*, tendem a ter mais arestas. Centralidade não comprova função causal. A coluna com a correlação com a decídua lembra que parte destes genes pode refletir a composição das amostras.
+
+### MicroRNAs que podem regular os genes
+
+```{r}
+#| label: mirna
+#| echo: false
+#| message: false
+#| warning: false
+
+genes_sel <- nos[nos$gene %in% hubs$gene | nos$id %in% mf_aj$id[mf_aj$sig], ]
+genes_sel$rotulo <- ifelse(grepl("^ENSMUSG", genes_sel$gene), genes_sel$nome_string, genes_sel$gene)
+genes_mirna <- genes_sel$id
+simbolo_mirna <- setNames(genes_sel$rotulo, genes_sel$id)
+limiar_context <- -0.2
+limiar_mirdb <- 80
+
+# A consulta fica salva; ela é refeita se a lista de genes mudar
+arquivos_mirna <- paste0("includes/mirna_", c("genes", "previstos", "evidencia", "bases"), ".csv")
+if (!all(file.exists(arquivos_mirna)) || !setequal(read.csv(arquivos_mirna[1])$ensembl, genes_mirna)) {
+  source("includes/mirna.R")
+}
+previstos <- read.csv(arquivos_mirna[2])
+evidencia <- read.csv(arquivos_mirna[3])
+bases_mirna <- read.csv(arquivos_mirna[4])
+
+previstos$dois_algoritmos <- !is.na(previstos$score_mirdb) & previstos$score_mirdb >= limiar_mirdb
+previstos$candidato <- previstos$sitio_conservado | previstos$dois_algoritmos
+
+# Um registro por par, com a previsão e a evidência lado a lado
+pares <- merge(previstos, evidencia, by = c("mature_mirna_id", "gene", "target_ensembl"), all = TRUE)
+pares$candidato <- pares$candidato %in% TRUE
+pares$prevista <- !is.na(pares$context_targetscan)
+pares$testada <- !is.na(pares$experiment)
+pares$origem <- ifelse(pares$testada & pares$prevista, "Previsão e evidência prévia",
+                       ifelse(pares$testada, "Só evidência prévia", "Só previsão"))
+pares$mirna <- sub("^mmu-", "", pares$mature_mirna_id)
+
+# Ensaio direto: repórter, western blot, northern blot ou qPCR. O resto é de larga escala
+pares$direto <- pares$testada & grepl("Luciferase|Western|Northern|qRT-PCR", pares$experiment)
+# Conferência dos ensaios diretos no resumo de cada artigo (PubMed)
+conferencia <- read.csv("includes/mirna_conferencia.csv")
+i <- match(paste(pares$mirna, pares$gene), paste(conferencia$mirna, conferencia$gene))
+pares$material <- conferencia$material[i]
+pares$conferencia <- conferencia$conferencia[i]
+pares$confirmado <- conferencia$confirmado[i] %in% TRUE
+stopifnot("Ensaio direto sem conferência" = !anyNA(pares$conferencia[pares$direto]))
+
+# MicroRNAs da mesma família têm a mesma região seed e, por isso, os mesmos alvos previstos
+familias <- c("let-7/miR-98" = "^(let-7[a-k]-5p|let-7k|miR-98-5p)$",
+              "miR-17/20/93/106" = "^miR-(17|20a|20b|93|106a|106b)-5p$",
+              "miR-125/351" = "^miR-(125a|125b|351)-5p$",
+              "miR-130/301" = "^miR-(130a|130b|301a|301b)-3p$",
+              "miR-133" = "^miR-133(a-3p|b-3p|c)$",
+              "miR-29" = "^miR-29[abc]-3p$",
+              "miR-148/152" = "^miR-(148a|148b|152)-3p$",
+              "miR-200bc/429" = "^miR-(200b|200c|429)-3p$",
+              "miR-141/200a" = "^miR-(141|200a)-3p$",
+              "miR-34/449" = "^miR-(34a-5p|34b-5p|34c-5p|449a-5p|449b|449c-5p)$",
+              "miR-15/16/195" = "^miR-(15a-5p|15b-5p|16-5p|195a-5p|195b|322-5p|497a-5p)$",
+              "miR-101" = "^miR-101(a|b)-3p$",
+              "miR-23" = "^miR-23[ab]-3p$",
+              "miR-30/384" = "^miR-(30[a-e]-5p|384-5p)$",
+              "miR-145" = "^miR-145(a-5p|b)$",
+              "miR-3473be" = "^miR-3473[be]$",
+              "miR-466" = "^miR-466[a-p](-5p)?$")
+pares$familia <- pares$mirna
+for (f in names(familias)) pares$familia[grepl(familias[[f]], pares$mirna)] <- f
+
+pares <- pares[order(pares$gene, !pares$sitio_conservado %in% TRUE, pares$context_targetscan), ]
+saida <- pares[pares$candidato | pares$testada, ]
+write.csv(saida[, c("mature_mirna_id", "familia", "gene", "target_ensembl", "context_targetscan", "sitio_conservado",
+                    "score_mirdb", "candidato", "experiment", "support_type", "pubmed_id", "origem", "conferencia")],
+          "resultados/mirna_pares.csv", row.names = FALSE, na = "")
+
+# Uma linha por família e gene, com o melhor score
+por_familia <- do.call(rbind, lapply(split(saida, list(saida$gene, saida$familia), drop = TRUE), function(x) {
+  melhor <- function(v, f) if (all(is.na(v))) NA else f(v, na.rm = TRUE)
+  data.frame(gene = x$gene[1], familia = x$familia[1], n = nrow(x),
+             context = melhor(x$context_targetscan, min), conservado = any(x$sitio_conservado %in% TRUE),
+             mirdb = melhor(x$score_mirdb, max), candidato = any(x$candidato), testada = any(x$testada), confirmado = any(x$confirmado),
+             prevista = any(x$prevista))
+}))
+por_familia$origem <- ifelse(por_familia$testada & por_familia$prevista, "Previsão e evidência prévia",
+                             ifelse(por_familia$testada, "Só evidência prévia", "Só previsão"))
+por_familia <- por_familia[order(por_familia$gene, !por_familia$conservado, por_familia$context), ]
+principais <- do.call(rbind, lapply(split(por_familia, por_familia$gene), function(x) head(x[x$candidato, ], 3)))
+sem_candidato <- setdiff(genes_sel$rotulo, pares$gene[pares$candidato])
+```
+
+A consulta, feita em `r format(as.Date(bases_mirna$consulta[1]), "%d/%m/%Y")`, incluiu `r nrow(genes_sel)` genes. São `r sum(pares$candidato)` pares candidatos, e `r length(sem_candidato)` desses genes não têm nenhum (`r italico(sem_candidato)`). A @tbl-mirna traz os principais, e a lista completa está em [CSV](resultados/mirna_pares.csv).
+
+```{r}
+#| label: tbl-mirna
+#| echo: false
+#| tbl-cap: "Previsões: até três famílias de microRNA por gene, primeiro as de sítio conservado e depois as de menor score. O número entre parênteses é o de microRNAs da família previstos para o gene. O traço no miRDB indica que ele não prevê o par."
+
+knitr::kable(
+  with(principais, data.frame(paste0("*", gene, "*"), decimal(genes_sel$log2FC[match(gene, genes_sel$rotulo)], 2),
+                              paste0(familia, ifelse(n > 1, paste0(" (", n, ")"), "")), decimal(context, 2),
+                              ifelse(conservado, "Sim", "Não"), ifelse(is.na(mirdb), "–", decimal(mirdb, 0)),
+                              ifelse(confirmado, "Ensaio direto", ifelse(testada, "Larga escala", "Nenhuma")))),
+  row.names = FALSE, align = "lrlrlrl",
+  col.names = c("Gene", "log2FC do gene", "MicroRNA ou família", "Score TargetScan", "Sítio conservado", "Score miRDB",
+                "Evidência no miRTarBase")
+)
+```
+
+**Evidência prévia.** O miRTarBase traz `r sum(pares$testada)` pares para estes genes. A maioria, `r sum(pares$testada & !pares$direto)`, vem só de métodos em larga escala, e a lista está no CSV. Os `r sum(pares$direto)` com ensaio direto estão na @tbl-mirna-evidencia, junto com a nossa conferência.
+
+```{r}
+#| label: tbl-mirna-evidencia
+#| echo: false
+#| tbl-cap: "Pares com ensaio direto registrado no miRTarBase, todos anotados como de camundongo, e o que encontramos no resumo de cada artigo (PubMed)."
+
+diretos <- pares[pares$direto, ]
+diretos <- diretos[order(!diretos$confirmado, diretos$gene, diretos$mirna), ]
+knitr::kable(
+  with(diretos, data.frame(paste0("*", gene, "*"), mirna, material, conferencia, ifelse(confirmado, "Sim", "Não"),
+                           paste0("[", pubmed_id, "](https://pubmed.ncbi.nlm.nih.gov/", pubmed_id, "/)"))),
+  row.names = FALSE, align = "llllll",
+  col.names = c("Gene", "MicroRNA", "Material", "Conferência", "Apoia o par", "PubMed")
+)
+```
+
+Só `r sum(diretos$confirmado)` dos `r nrow(diretos)` pares são apoiados pelo resumo do artigo citado. A @fig-mirna reúne esses pares e as previsões principais.
+
+```{r}
+#| label: fig-mirna
+#| echo: false
+#| fig-cap: "Rede microRNA–mRNA. Círculos: genes, com a cor do log2FC (escala limitada a ±2). Quadrados: microRNAs ou famílias. Entram até três famílias previstas por gene, os pares com ensaio direto confirmado na conferência e os de larga escala que coincidem com uma previsão."
+#| fig-width: 12
+#| fig-height: 13
+
+ligacoes <- unique(rbind(principais, por_familia[por_familia$confirmado | (por_familia$testada & por_familia$candidato), ]))
+ligacoes$origem <- ifelse(ligacoes$confirmado, "Ensaio direto", ifelse(ligacoes$testada, "Previsão e larga escala", "Só previsão"))
+# Um nó de microRNA por gene evita linhas cruzadas; o nome se repete quando há mais de um alvo
+ligacoes$gene_a <- ligacoes$gene
+ligacoes$gene_b <- paste(ligacoes$familia, ligacoes$gene, sep = "@")
+n_mirna <- data.frame(gene = unique(c(ligacoes$gene_a, ligacoes$gene_b)))
+pos <- posicionar(ligacoes, n_mirna, 4)
+pos$mirna <- grepl("@", pos$gene)
+pos$rotulo <- sub("@.*", "", pos$gene)
+pos$log2FC <- genes_sel$log2FC[match(pos$gene, genes_sel$rotulo)]
+de <- match(ligacoes$gene_a, pos$gene)
+para <- match(ligacoes$gene_b, pos$gene)
+linhas <- data.frame(x = pos$x[de], y = pos$y[de], xf = pos$x[para], yf = pos$y[para], origem = ligacoes$origem)
+origens <- c("Só previsão", "Previsão e larga escala", "Ensaio direto")
+ggplot(pos, aes(x, y)) +
+  geom_segment(data = linhas, aes(xend = xf, yend = yf, colour = origem, linetype = origem), linewidth = 1) +
+  geom_point(data = pos[pos$mirna, ], shape = 22, size = 4, fill = "grey85", colour = "grey30") +
+  geom_point(data = pos[!pos$mirna, ], aes(fill = log2FC), shape = 21, size = 9, colour = "grey30") +
+  geom_text(data = pos[pos$mirna, ], aes(y = y + ifelse(acima, 0.06, -0.06), label = rotulo), size = 3.1) +
+  geom_label(data = pos[!pos$mirna, ], aes(y = y - 0.1, label = rotulo), size = 3.8, fontface = "bold.italic",
+             fill = "white", alpha = 0.85, border.colour = NA) +
+  scale_colour_manual(values = setNames(c("grey60", BIOAIQ_GREEN, BIOAIQ_BLUE), origens), breaks = origens) +
+  scale_linetype_manual(values = setNames(c("22", "solid", "solid"), origens), breaks = origens) +
+  escala_log2fc +
+  scale_x_continuous(expand = expansion(add = 0.2)) +
+  scale_y_continuous(expand = expansion(add = 0.2)) +
+  labs(colour = "Origem", linetype = "Origem", fill = "log2FC") +
+  tema_rede +
+  theme(legend.position = "bottom", legend.box = "vertical")
+```
+
+#### Principais candidatos
+
+- **miR-141/200a e *Igf2*: o candidato com melhor apoio.** Os dois microRNAs reduzem a atividade de um repórter com a região 3' UTR de *Igf2* e a expressão de IGF2 em células-tronco do trofoblasto de camundongo. Durante o desenvolvimento da placenta, a expressão deles varia no sentido oposto ao de IGF2 [@saha2015]. É a mesma espécie e o mesmo tecido deste estudo. O par, porém, não atingiu o nosso corte de previsão, e *Igf2* não é DEG.
+- **miR-125b e *Igf2*.** *Igf2* é um alvo direto do miR-125b, mas em células musculares [@ge2011].
+- **miR-145 e *Mest*: a previsão com melhor acordo.** O sítio é conservado, e o miRDB também prevê o par, com score de `r decimal(max(pares$score_mirdb[pares$gene == "Mest" & pares$familia == "miR-145"], na.rm = TRUE), 0)`. Não há teste registrado no miRTarBase.
+- **miR-582-5p e *Fzd2*.** É a previsão conservada de melhor score entre os genes da via *Wnt*, mas o miRDB fica um pouco abaixo do nosso corte.
+- **let-7/miR-98 e *Abcc10*.** *Abcc10* é DEG no modelo com ajuste. O sítio é conservado para toda a família, e o miRDB também fica abaixo do corte.
+- **miR-224 e *Fth1*.** O par foi testado no coração de camundongos com insuficiência cardíaca [@zheng2021], um contexto distante da placenta.
+
+**Por que conferimos os artigos.** Alguns registros do miRTarBase não sustentam o par indicado: um cita um artigo retratado, outro, um estudo de colza, e dois tratam de outro gene da via do TGF-β. Sem a conferência, *Tgfb1* pareceria o gene com mais evidência experimental, e nenhum dos seus pares se confirmou na leitura dos resumos.
+
+**O que estes resultados não mostram.** A previsão indica que o microRNA pode se ligar ao mRNA, e boa parte das previsões não se confirma em experimentos. Os dados são de RNA-Seq convencional e não medem microRNAs. Não sabemos, portanto, se eles estão presentes nestas placentas, se diferem entre machos e fêmeas ou se explicam a diferença de expressão dos genes. Para isso, seria preciso medir os microRNAs nas mesmas amostras, por exemplo, por *small RNA-Seq*. Além disso, vários dos genes de partida são exploratórios e podem refletir a composição do tecido.
 
 ## Session information
 
