@@ -397,7 +397,7 @@ O DESeq2 recebe as contagens brutas e faz a normalização internamente. Um gene
 
 ### Rede de associação entre proteínas (STRING)
 
-**Genes.** Partimos dos genes com FDR \< 5% em pelo menos um dos modelos de machos vs. fêmeas no estresse, que incluem todos os DEGs. Ficam de fora os genes que o NCBI não classifica como codificadores de proteína; quando o NCBI não informa o tipo, vale a presença no STRING, que só contém proteínas. A análise principal é a dos DEGs. A rede com todos os genes de FDR < 5% é exploratória.
+**Genes.** Partimos dos genes com FDR \< 5% em pelo menos um dos modelos de machos vs. fêmeas no estresse, que incluem todos os DEGs. Ficam de fora os genes que o NCBI não classifica como codificadores de proteína; quando o NCBI não informa o tipo, vale a presença no STRING, que só contém proteínas. A análise principal é a dos DEGs. A rede com todos os genes de FDR \< 5% é exploratória.
 
 **Rede.** Usamos o STRING 12.5 [@szklarczyk2025] para *Mus musculus* (10090), com uma busca pelo identificador Ensembl e score combinado ≥ 0,7 (confiança alta). A rede tem só os genes consultados, sem interatores externos. As arestas entre 0,4 e 0,7 aparecem na figura apenas como contexto e não entram nas contagens principais. Consultamos todos os canais de evidência: vizinhança gênica, fusão, coocorrência, coexpressão, experimentos, bases curadas e mineração de texto.
 
@@ -1602,10 +1602,10 @@ dotplot_ora(vias_fig)
 #### Discussão das principais vias
 
 - **Vias dos DEGs, logo acima do corte.** *Neuroactive ligand-receptor interaction* e *Renin secretion* têm padj de 0,056 e não são significativas. As duas incluem *Adrb2*, um receptor de adrenalina, e *Edn2*, uma endotelina. Seriam coerentes com o tema do estresse, mas o contraste não compara estresse e controle, então não as interpretamos como resposta ao estresse.
-- ***Other glycan degradation* (UP, exploratória).** São enzimas que quebram açúcares ligados a proteínas, a maior parte nos lisossomos (*Hexa*, *Man2b1*, *Man2b2*, *Aga* e *Engase*). O resultado concorda com os termos lisossômicos da GO, mas não os confirma de forma independente, porque os genes são quase os mesmos. Os genes dessa via acompanham a decídua nos controles.
-- ***Proteoglycans in cancer* (UP, exploratória).** O nome não indica câncer na placenta. A via reúne genes de matriz, adesão e sinalização, como *Tgfb1*, *Itgb3*, *Sdc2*, *Wnt10a* e *Fzd2*. Esses processos fazem parte da remodelação do tecido materno e também combinam com amostras mais ricas em decídua.
+- ***Other glycan degradation*** **(UP, exploratória).** São enzimas que quebram açúcares ligados a proteínas, a maior parte nos lisossomos (*Hexa*, *Man2b1*, *Man2b2*, *Aga* e *Engase*). O resultado concorda com os termos lisossômicos da GO, mas não os confirma de forma independente, porque os genes são quase os mesmos. Os genes dessa via acompanham a decídua nos controles.
+- ***Proteoglycans in cancer*** **(UP, exploratória).** O nome não indica câncer na placenta. A via reúne genes de matriz, adesão e sinalização, como *Tgfb1*, *Itgb3*, *Sdc2*, *Wnt10a* e *Fzd2*. Esses processos fazem parte da remodelação do tecido materno e também combinam com amostras mais ricas em decídua.
 - **Sinalização *Wnt*.** Três DEGs UP pertencem à via (*Wnt10a*, *Fzd2* e *Sfrp5*), mas ela não é significativa após a correção para múltiplos testes. Voltamos a esse grupo na rede do STRING.
-- ***ABC transporters* (DOWN, exploratória, com ajuste).** Depende só de *Abca3* e *Abcc10*. Transportadores ABC ajudam a controlar o que passa entre mãe e feto, o que torna o tema interessante para DOHaD, mas dois genes são pouca evidência.
+- ***ABC transporters*** **(DOWN, exploratória, com ajuste).** Depende só de *Abca3* e *Abcc10*. Transportadores ABC ajudam a controlar o que passa entre mãe e feto, o que torna o tema interessante para DOHaD, mas dois genes são pouca evidência.
 - **Genes DOWN no modelo pareado.** Nenhuma via é significativa, embora a GO aponte transporte de aminoácidos. As duas bases organizam os genes de formas diferentes.
 
 O enriquecimento de uma via não mostra que ela esteja ativada ou inibida. Para isso, seria preciso medir proteínas, atividade enzimática ou metabólitos. Aqui, além disso, as vias mais fortes podem refletir a quantidade de decídua nas amostras dos machos.
@@ -1801,7 +1801,7 @@ desenhar_livre(alta[alta$gene_a %in% maior, ], nos[nos$gene %in% maior, ])
 #### Leitura das redes
 
 - **Um grupo da via *Wnt*.** *Wnt10a* (ligante), *Fzd2* (receptor) e *Sfrp5* (inibidor secretado) formam um triângulo, e os três estão mais expressos nos machos. Como o grupo reúne um ativador e um inibidor, não é possível dizer se a via está mais ou menos ativa.
-- ***Itgb7* e *Itgbl1*.** A ligação vem das bases curadas. *Itgbl1* codifica uma proteína parecida com uma integrina beta, e a aresta pode refletir essa semelhança, e não uma função conjunta.
+- ***Itgb7*** **e *Itgbl1*.** A ligação vem das bases curadas. *Itgbl1* codifica uma proteína parecida com uma integrina beta, e a aresta pode refletir essa semelhança, e não uma função conjunta.
 - **Genes com *imprinting*, na rede exploratória.** *Igf2*, *Cdkn1c*, *Mest*, *Dlk1*, *Plagl1* e *Dio3* aparecem ligados e são todos um pouco menos expressos nos machos. São genes em que só a cópia herdada de um dos pais é expressa, e vários participam de uma rede que controla o crescimento do embrião [@varrault2006]. É um tema muito próximo da DOHaD, mas a evidência é fraca: as diferenças são pequenas (\|log2FC\| \< 1), nenhum é DEG e nenhum tem FDR \< 5% no modelo com ajuste. Além disso, *Snrpn*, que também tem *imprinting* e faz parte do grupo, vai na direção oposta.
 
 **Associação não é interação física.** O score combinado reúne vários tipos de evidência, e uma aresta não demonstra que duas proteínas se ligam. A coluna Rede física da @tbl-string mostra os pares que o STRING também coloca em um mesmo complexo. Mesmo nesses, o apoio vem de bases curadas e de outros contextos, e não de um experimento na placenta. A rede também não confirma a GO e o KEGG de forma independente, porque parte do mesmo conhecimento.
@@ -1938,8 +1938,8 @@ knitr::kable(
 #### Interpretação biológica
 
 - **Via *Wnt* (*Wnt10a*, *Fzd2* e *Sfrp5*, DEGs mais expressos nos machos).** Essa via participa da implantação, da decidualização e da diferenciação da placenta [@sonderegger2010]. É o grupo mais coerente entre os DEGs. Como a decidualização é um processo materno, a diferença pode vir do tecido da mãe, e não do feto. *Fzd2* e *Sfrp5* acompanham a decídua nos controles, mas *Wnt10a*, pouco expresso, não (@tbl-hubs).
-- ***Igf2* e *Mest* (menos expressos nos machos).** Camundongos sem a forma placentária de *Igf2* têm placenta e feto menores [@constancia2002]. Aqui, a diferença é pequena (log2FC de `r decimal(nos$log2FC[nos$gene == "Igf2"], 2)` em *Igf2*, ou cerca de `r round(100 * (1 - 2^nos$log2FC[nos$gene == "Igf2"]))`% a menos) e não aparece no modelo com ajuste.
-- ***Cdh1* (menos expresso nos machos).** É o único hub com FDR \< 5% nos dois modelos e na mesma direção, mas também com efeito pequeno (log2FC de `r decimal(nos$log2FC[nos$gene == "Cdh1"], 2)`). A E-caderina é típica de células epiteliais, então o resultado também pode indicar uma proporção menor de trofoblasto.
+- ***Igf2*** **e *Mest* (menos expressos nos machos).** Camundongos sem a forma placentária de *Igf2* têm placenta e feto menores [@constancia2002]. Aqui, a diferença é pequena (log2FC de `r decimal(nos$log2FC[nos$gene == "Igf2"], 2)` em *Igf2*, ou cerca de `r round(100 * (1 - 2^nos$log2FC[nos$gene == "Igf2"]))`% a menos) e não aparece no modelo com ajuste.
+- ***Cdh1*** **(menos expresso nos machos).** É o único hub com FDR \< 5% nos dois modelos e na mesma direção, mas também com efeito pequeno (log2FC de `r decimal(nos$log2FC[nos$gene == "Cdh1"], 2)`). A E-caderina é típica de células epiteliais, então o resultado também pode indicar uma proporção menor de trofoblasto.
 - **Integrinas e *Tgfb1* (mais expressos nos machos).** Participam da adesão à matriz extracelular, o mesmo tema dos termos GO dos genes UP.
 
 **O que o grau não mostra.** O grau conta associações já conhecidas entre proteínas, e genes muito estudados, como *Tgfb1* e *Cdh1*, tendem a ter mais arestas. Centralidade não comprova função causal. A coluna com a correlação com a decídua lembra que parte destes genes pode refletir a composição das amostras.
