@@ -52,9 +52,10 @@ informação. As consultas a serviços externos (STRING, multiMiR e Cytoscape)
 têm o resultado salvo em CSV no repositório, de modo que a renderização não
 depende de serviço online nem muda quando as bases são atualizadas.
 
-Reprodutibilidade e publicação. O ambiente de execução é uma imagem Docker com
-as versões de R, Quarto e pacotes fixadas (docker/Dockerfile), e as versões
-efetivas ficam registradas na seção Session information. A análise é
+Reprodutibilidade e publicação. A execução acontece em uma imagem Docker com
+as versões de R, Quarto e pacotes fixadas. A definição dessa imagem é mantida
+fora deste repositório; as versões efetivas de R e de cada pacote ficam
+registradas na seção Session information, ao final do relatório. A análise é
 reprodutível a partir do código deste repositório, que é público e está no
 GitHub. A publicação é automática: a cada push na branch main, o GitHub
 Actions renderiza o relatório e o resumo expandido e publica o resultado no

@@ -8,6 +8,10 @@ data/metadata/
 data/processed/
 resultados/
 .quarto/
+
+# Runtime mantido fora deste repositório
+docker/
+
 main.html
 resumo.pdf
 

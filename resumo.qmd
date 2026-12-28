@@ -53,8 +53,10 @@ multiMiR e Cytoscape) têm o resultado salvo em CSV no repositório, de modo que
 a renderização não depende de serviço online nem muda quando as bases são
 atualizadas.
 
-Reprodutibilidade e publicação. O ambiente de execução é uma imagem Docker com
-as versões de R, Quarto e pacotes fixadas (docker/Dockerfile). A análise é
+Reprodutibilidade e publicação. A execução acontece em uma imagem Docker com
+as versões de R, Quarto e pacotes fixadas. A definição dessa imagem é mantida
+fora deste repositório; as versões efetivas ficam registradas na seção Session
+information do relatório. A análise é
 reprodutível a partir do código deste repositório, que é público e está no
 GitHub. A publicação é automática: a cada push na branch main, o GitHub
 Actions renderiza o relatório e este resumo e publica o resultado no GitHub
@@ -304,4 +306,4 @@ Todos os recursos tecnológicos empregados na elaboração deste projeto foram g
 
 ## Anexos {.unnumbered}
 
-Relatório completo, com todo o código comentado, as tabelas e as figuras: `main.qmd` e `main.html`. Metadados organizados: `resultados/metadados.csv`. Tabelas completas do DESeq2, da GO, do KEGG, da rede, dos hubs e dos pares microRNA–gene, e as figuras em arquivos: pasta `resultados/`. Redes em GraphML, para o Cytoscape: `resultados/string_rede_degs.graphml` e `resultados/string_rede_exploratoria.graphml`. Scripts das consultas externas e do cálculo do grau: pasta `includes/`. Ambiente de execução, com as versões: `docker/Dockerfile` e a seção *Session information* do relatório.
+Relatório completo, com todo o código comentado, as tabelas e as figuras: `main.qmd` e `main.html`. Metadados organizados: `resultados/metadados.csv`. Tabelas completas do DESeq2, da GO, do KEGG, da rede, dos hubs e dos pares microRNA–gene, e as figuras em arquivos: pasta `resultados/`. Redes em GraphML, para o Cytoscape: `resultados/string_rede_degs.graphml` e `resultados/string_rede_exploratoria.graphml`. Scripts das consultas externas e do cálculo do grau: pasta `includes/`. Ambiente de execução, com as versões de R e de cada pacote: seção *Session information* do relatório.

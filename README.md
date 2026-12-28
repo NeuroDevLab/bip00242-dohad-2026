@@ -93,7 +93,6 @@ Os testes com rótulos embaralhados levam alguns minutos, por isso os resultados
 ├── resumo.qmd                  # Resumo expandido da entrega
 ├── resumo.pdf                  # Resumo expandido renderizado (gerado, fora do git)
 ├── references.bib              # Referências bibliográficas
-├── docker/Dockerfile           # Ambiente com R, Quarto e os pacotes
 ├── includes/packages.R         # Instalação e carga dos pacotes
 ├── includes/permutacao_sexo.R  # Teste com os sexos trocados dentro da ninhada
 ├── includes/permutacao_sexo.csv # Resultado salvo do teste
