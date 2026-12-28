@@ -35,7 +35,7 @@ library(bioaiq)
 lapply(
   c(
     "GEOquery",
-    "DESeq2", 
+    "DESeq2",
     "edgeR",
     "EnhancedVolcano",
     "org.Mm.eg.db",
@@ -51,5 +51,5 @@ lapply(
 )
 
 
-# Sem essa definição, tudo pára! :-D 
+# Sem essa definição, tudo pára! :-D
 theme_set(theme_bioaiq())

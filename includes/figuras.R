@@ -1,14 +1,18 @@
 # Salva as figuras do relatório como arquivos PNG, em resultados/figuras/.
 #
-# O relatório embute as imagens no próprio HTML, em base64. Aqui elas são extraídas
-# de volta para arquivos, que entram nos anexos da entrega e no resumo expandido.
+# O relatório embute as imagens no próprio HTML, em base64. Aqui elas são
+# extraídas de volta para arquivos, que entram nos anexos da entrega e no
+# resumo expandido.
 # O relatório (main.qmd) precisa ter sido renderizado antes.
 #
 # Uso: Rscript includes/figuras.R [relatório] [pasta de saída]
 
-salvar_figuras <- function(relatorio = "main.html", pasta = "resultados/figuras") {
+salvar_figuras <- function(relatorio = "main.html",
+                           pasta = "resultados/figuras") {
   if (!file.exists(relatorio)) {
-    message("Relatório não encontrado (", relatorio, "): renderize main.qmd antes.")
+    message(
+      "Relatório não encontrado (", relatorio, "): renderize main.qmd antes."
+    )
     return(invisible(character(0)))
   }
   dir.create(pasta, showWarnings = FALSE, recursive = TRUE)
@@ -32,8 +36,8 @@ salvar_figuras <- function(relatorio = "main.html", pasta = "resultados/figuras"
   invisible(salvos)
 }
 
-# Executa sozinho quando chamado por Rscript. O resumo expandido carrega este arquivo
-# com source() e chama salvar_figuras() diretamente.
+# Executa sozinho quando chamado por Rscript. O resumo expandido carrega este
+# arquivo com source() e chama salvar_figuras() diretamente.
 if (any(grepl("figuras\\.R$", commandArgs(trailingOnly = FALSE)))) {
   argumentos <- commandArgs(trailingOnly = TRUE)
   salvar_figuras(

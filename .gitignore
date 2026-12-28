@@ -8,6 +8,7 @@ data/metadata/
 data/processed/
 resultados/
 .quarto/
+main.html
 
 /.quarto/
 **/*.quarto_ipynb

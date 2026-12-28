@@ -36,9 +36,12 @@ bibliography: references.bib
 #| label: numeros
 #| include: false
 
-# Este documento não refaz a análise: ele lê as tabelas que o relatório (main.qmd)
-# escreve em resultados/. Renderize main.qmd antes.
-stopifnot("Renderize main.qmd antes de resumo.qmd" = file.exists("resultados/numeros.csv"))
+# Este documento não refaz a análise: ele lê as tabelas que o relatório
+# (main.qmd) escreve em resultados/. Renderize main.qmd antes.
+stopifnot(
+  "Renderize main.qmd antes de resumo.qmd" =
+    file.exists("resultados/numeros.csv")
+)
 
 # Figuras do relatório salvas como arquivos PNG, para entrar aqui e nos anexos
 source("includes/figuras.R")
@@ -49,30 +52,44 @@ chaves <- tabela("numeros.csv")
 num <- setNames(chaves$valor, chaves$chave)
 
 milhar <- function(x) format(x, big.mark = ".", decimal.mark = ",", trim = TRUE)
-decimal <- function(x, n) formatC(x, format = "f", digits = n, decimal.mark = ",")
+decimal <- function(x, n) {
+  formatC(x, format = "f", digits = n, decimal.mark = ",")
+}
 italico <- function(x) paste0("*", x, "*", collapse = ", ")
 
 pareado <- tabela("deg_machos_vs_femeas_estresse_pareado.csv")
 ajuste <- tabela("deg_machos_vs_femeas_estresse_pareado_com_ajuste.csv")
 e_deg <- function(x) !is.na(x$lista) & x$lista != ""
-conta_deg <- function(x) c(DEG = sum(e_deg(x)), UP = sum(x$lista %in% "UP"), DOWN = sum(x$lista %in% "DOWN"),
-                           fdr = sum(!is.na(x$padj) & x$padj < 0.05))
+conta_deg <- function(x) {
+  c(
+    DEG = sum(e_deg(x)),
+    UP = sum(x$lista %in% "UP"),
+    DOWN = sum(x$lista %in% "DOWN"),
+    fdr = sum(!is.na(x$padj) & x$padj < 0.05)
+  )
+}
 n_par <- conta_deg(pareado)
 n_aju <- conta_deg(ajuste)
-# Cada CSV está ordenado pelo p-valor do seu modelo, então pareamos pelo identificador
+# Cada CSV está ordenado pelo p-valor do seu modelo, então pareamos pelo
+# identificador
 mesmo_gene <- match(pareado$ensembl, ajuste$ensembl)
 stopifnot("Os dois modelos têm genes diferentes" = !anyNA(mesmo_gene))
 degs_nos_dois <- sum(e_deg(pareado) & e_deg(ajuste)[mesmo_gene] &
                        sign(pareado$log2FC) == sign(ajuste$log2FC[mesmo_gene]))
 
 meta <- tabela("metadados.csv")
-no_estresse <- meta$contraste_principal == "TRUE" | meta$contraste_principal %in% TRUE
+no_estresse <- meta$contraste_principal == "TRUE" |
+  meta$contraste_principal %in% TRUE
 
-# Enriquecimento: só termos com pelo menos dois genes da lista, como no relatório
+# Enriquecimento: só termos com pelo menos dois genes da lista, como no
+# relatório
 go <- tabela("go_ora.csv")
 kegg <- tabela("kegg_ora.csv")
 enriquecidos <- function(x, criterio, modelo = "Pareado") {
-  x[x$p.adjust < 0.05 & x$Count >= 2 & x$criterio == criterio & x$modelo == modelo, ]
+  x[
+    x$p.adjust < 0.05 & x$Count >= 2 &
+      x$criterio == criterio & x$modelo == modelo,
+  ]
 }
 go_oficial <- enriquecidos(go, "Oficial")
 go_exp <- enriquecidos(go, "Exploratória")
@@ -146,7 +163,10 @@ Os dois primeiros componentes principais somam `r num[["variancia_pc1_pc2"]]`% d
 ```{r}
 #| label: tbl-deg
 #| echo: false
-#| tbl-cap: "Machos × fêmeas no grupo estresse: genes testados e significativos. DEG: padj < 0,05 e |log2FC| ≥ 1. UP / DOWN: mais / menos expressos nos machos."
+#| tbl-cap: >
+#|   Machos × fêmeas no grupo estresse: genes testados e significativos.
+#|   DEG: padj < 0,05 e |log2FC| ≥ 1. UP / DOWN: mais / menos expressos
+#|   nos machos.
 
 knitr::kable(
   data.frame(
@@ -154,7 +174,10 @@ knitr::kable(
     Testados = milhar(c(nrow(pareado), nrow(ajuste))),
     `FDR < 5%` = c(n_par[["fdr"]], n_aju[["fdr"]]),
     DEGs = c(n_par[["DEG"]], n_aju[["DEG"]]),
-    `UP / DOWN` = paste(c(n_par[["UP"]], n_aju[["UP"]]), "/", c(n_par[["DOWN"]], n_aju[["DOWN"]])),
+    `UP / DOWN` = paste(
+      c(n_par[["UP"]], n_aju[["UP"]]), "/",
+      c(n_par[["DOWN"]], n_aju[["DOWN"]])
+    ),
     check.names = FALSE
   ),
   row.names = FALSE, align = "lrrrr"
@@ -192,7 +215,10 @@ A rede dos DEGs tem `r sum(nos$deg_oficial %in% c("TRUE", TRUE))` nós e apenas 
 ```{r}
 #| label: tbl-hubs
 #| echo: false
-#| tbl-cap: "Genes centrais (hubs) de cada rede, pelo grau com score ≥ 0,7 calculado no Cytoscape. ρ com decídua: correlação de Spearman nas 12 amostras controle."
+#| tbl-cap: >
+#|   Genes centrais (hubs) de cada rede, pelo grau com score ≥ 0,7 calculado
+#|   no Cytoscape. ρ com decídua: correlação de Spearman nas 12 amostras
+#|   controle.
 
 knitr::kable(
   with(hubs, data.frame(
