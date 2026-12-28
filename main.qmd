@@ -34,6 +34,39 @@ bibliography: references.bib
 editor: visual
 ---
 
+<!--
+Nota dos autores sobre como este relatório foi produzido. Fica em comentário:
+não aparece no texto renderizado, mas acompanha o código.
+
+Assistência de IA. O relatório foi escrito com apoio do Claude (Anthropic),
+pela interface Claude Code, na escrita e na revisão do código em R, na
+organização do documento e na redação do texto. As decisões de análise, a
+interpretação dos resultados e a revisão final são dos autores, que respondem
+pelo conteúdo.
+
+Convenções de código e engenharia de software. O código em R, nos chunks e nos
+arquivos de includes/, segue o Tidyverse Style Guide, conferido com o pacote
+lintr e seus linters padrão; as poucas exceções são blocos de saída de console
+mantidos no formato original, onde o alinhamento em colunas carrega a
+informação. As consultas a serviços externos (STRING, multiMiR e Cytoscape)
+têm o resultado salvo em CSV no repositório, de modo que a renderização não
+depende de serviço online nem muda quando as bases são atualizadas.
+
+Reprodutibilidade e publicação. O ambiente de execução é uma imagem Docker com
+as versões de R, Quarto e pacotes fixadas (docker/Dockerfile), e as versões
+efetivas ficam registradas na seção Session information. A análise é
+reprodutível a partir do código deste repositório, que é público e está no
+GitHub. A publicação é automática: a cada push na branch main, o GitHub
+Actions renderiza o relatório e o resumo expandido e publica o resultado no
+GitHub Pages (.github/workflows/main.yml). Nenhum arquivo renderizado é
+versionado; tudo é gerado pelo processo.
+
+Infraestrutura. A BioAIQ (https://bioaiq.com/) é a consultoria em dados
+biomédicos que cedeu os recursos tecnológicos do projeto. A LincolmLabs
+(https://lincolmlabs.com.br) garantiu o hardening e toda a automação em nuvem
+e no GitHub.
+-->
+
 ```{r}
 #| label: setup
 #| include: false
@@ -3416,6 +3449,10 @@ write.csv(data.frame(chave = names(numeros), valor = unname(numeros)),
 #| label: session-info
 sessionInfo()
 ```
+
+## Acknowledgements
+
+Todos os recursos tecnológicos empregados na elaboração deste projeto foram gentilmente cedidos pela [BioAIQ LTDA](https://bioaiq.com/).
 
 ## References
 

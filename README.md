@@ -89,9 +89,9 @@ Os testes com rótulos embaralhados levam alguns minutos, por isso os resultados
 
 ``` text
 ├── main.qmd                    # Relatório: texto, código e figuras
-├── main.html                   # Relatório renderizado
+├── main.html                   # Relatório renderizado (gerado, fora do git)
 ├── resumo.qmd                  # Resumo expandido da entrega
-├── resumo.pdf                  # Resumo expandido renderizado
+├── resumo.pdf                  # Resumo expandido renderizado (gerado, fora do git)
 ├── references.bib              # Referências bibliográficas
 ├── docker/Dockerfile           # Ambiente com R, Quarto e os pacotes
 ├── includes/packages.R         # Instalação e carga dos pacotes

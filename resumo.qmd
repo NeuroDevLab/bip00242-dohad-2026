@@ -16,7 +16,7 @@ affiliations:
   - id: ufrgs
     name: "PPG Bioquímica, ICBS, UFRGS"
   - id: bioaiq
-    name: "BioAIQ, Porto Alegre"
+    name: "BioAIQ"
 date: last-modified
 date-format: "DD/MM/YYYY"
 format:
@@ -31,6 +31,41 @@ format:
     toc: false
 bibliography: references.bib
 ---
+
+<!--
+Nota dos autores sobre como este documento foi produzido. Fica em comentário:
+acompanha o código, e não sai no PDF.
+
+Este é o resumo expandido do relatório main.qmd, de onde vêm todos os números
+e todas as figuras. O relatório traz o relato completo da análise, com o
+código à vista.
+
+Assistência de IA. O trabalho foi escrito com apoio do Claude (Anthropic),
+pela interface Claude Code, na escrita e na revisão do código em R, na
+organização dos documentos e na redação do texto. As decisões de análise, a
+interpretação dos resultados e a revisão final são dos autores, que respondem
+pelo conteúdo.
+
+Convenções de código e engenharia de software. O código em R, nos chunks e nos
+arquivos de includes/, segue o Tidyverse Style Guide, conferido com o pacote
+lintr e seus linters padrão. As consultas a serviços externos (STRING,
+multiMiR e Cytoscape) têm o resultado salvo em CSV no repositório, de modo que
+a renderização não depende de serviço online nem muda quando as bases são
+atualizadas.
+
+Reprodutibilidade e publicação. O ambiente de execução é uma imagem Docker com
+as versões de R, Quarto e pacotes fixadas (docker/Dockerfile). A análise é
+reprodutível a partir do código deste repositório, que é público e está no
+GitHub. A publicação é automática: a cada push na branch main, o GitHub
+Actions renderiza o relatório e este resumo e publica o resultado no GitHub
+Pages (.github/workflows/main.yml). Nenhum arquivo renderizado é versionado;
+tudo é gerado pelo processo.
+
+Infraestrutura. A BioAIQ (https://bioaiq.com/) é a consultoria em dados
+biomédicos que cedeu os recursos tecnológicos do projeto. A LincolmLabs
+(https://lincolmlabs.com.br) garantiu o hardening e toda a automação em nuvem
+e no GitHub.
+-->
 
 ```{r}
 #| label: numeros
@@ -262,6 +297,10 @@ Isso não prova que não haja diferença entre os sexos. Sexo e decídua estão 
 ## Conclusão
 
 No contraste machos × fêmeas dentro do grupo estresse do GSE287771, a diferença de expressão não pode ser separada com segurança da quantidade de decídua presente em cada amostra. As diferenças que resistem a todos os controles são pequenas e concentradas em genes do cromossomo X que escapam da inativação. Para avançar nessa pergunta, seria preciso registrar ou controlar a composição do tecido na dissecção, medir os microRNAs nas mesmas amostras e aumentar o número de ninhadas. O principal resultado prático desta reanálise é metodológico: em placenta, a variação na proporção de tecido materno pode gerar listas de genes grandes e biologicamente plausíveis, que se desfazem quando a composição é levada em conta.
+
+## Agradecimentos {.unnumbered}
+
+Todos os recursos tecnológicos empregados na elaboração deste projeto foram gentilmente cedidos pela BioAIQ LTDA ([https://bioaiq.com/](https://bioaiq.com/)).
 
 ## Anexos {.unnumbered}
 

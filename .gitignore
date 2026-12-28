@@ -9,6 +9,7 @@ data/processed/
 resultados/
 .quarto/
 main.html
+resumo.pdf
 
 /.quarto/
 **/*.quarto_ipynb

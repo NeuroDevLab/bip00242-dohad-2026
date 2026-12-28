@@ -16,11 +16,14 @@ jobs:
   render:
     permissions:
       contents: read
-      packages: read # to pull the private image from ghcr.io
+      packages: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/neurodevlab/quarto-r-runtime:1.1.0
+      image: ghcr.io/bioaiq/${{ secrets.GHCR_BIOAIQ_QUARTO_RUNTIME }}
+      credentials:
+        username: ${{ secrets.GHCR_BIOAIQ_USERNAME }}
+        password: ${{ secrets.GHCR_BIOAIQ_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
