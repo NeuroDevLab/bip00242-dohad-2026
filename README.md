@@ -29,6 +29,7 @@ A exposição ocorre na mãe, portanto a unidade experimental é a ninhada, e ir
 - [x] Rede de associação entre proteínas (STRING)
 - [x] Genes centrais da rede (hubs)
 - [x] Predição de microRNAs reguladores
+- [x] Resumo expandido da entrega, em PDF
 
 ## Expressão diferencial
 
@@ -73,10 +74,12 @@ O relatório traz as listas completas, o volcano plot, o heatmap e os pontos que
 Você precisa do [R](https://www.r-project.org/), do [Quarto](https://quarto.org/) e de acesso à internet. Na raiz do repositório, execute:
 
 ``` bash
-quarto render main.qmd
+quarto render
 ```
 
-O resultado é o arquivo `main.html`, que pode ser aberto em qualquer navegador. Os metadados organizados e as tabelas de expressão diferencial, GO, KEGG, rede, hubs e microRNAs são salvos na pasta `resultados/`.
+O resultado são dois documentos: `main.html`, o relatório completo, que pode ser aberto em qualquer navegador, e `resumo.pdf`, o resumo expandido da entrega. Os metadados organizados, as tabelas de expressão diferencial, GO, KEGG, rede, hubs e microRNAs e as figuras em arquivos são salvos na pasta `resultados/`.
+
+O resumo expandido não refaz a análise: ele lê as tabelas que o relatório escreve. Por isso, renderize o relatório antes, ou use `quarto render`, que já faz os dois na ordem certa.
 
 Na primeira execução, [`includes/packages.R`](includes/packages.R) instala os pacotes que faltam, vindos do CRAN, do Bioconductor e do GitHub, e o relatório baixa os dados do GEO para `data/raw/`. Por isso, ela demora mais que as seguintes.
 
@@ -87,6 +90,8 @@ Os testes com rótulos embaralhados levam alguns minutos, por isso os resultados
 ``` text
 ├── main.qmd                    # Relatório: texto, código e figuras
 ├── main.html                   # Relatório renderizado
+├── resumo.qmd                  # Resumo expandido da entrega
+├── resumo.pdf                  # Resumo expandido renderizado
 ├── references.bib              # Referências bibliográficas
 ├── docker/Dockerfile           # Ambiente com R, Quarto e os pacotes
 ├── includes/packages.R         # Instalação e carga dos pacotes
@@ -96,9 +101,11 @@ Os testes com rótulos embaralhados levam alguns minutos, por isso os resultados
 ├── includes/permutacao_deg.csv # Resultado salvo do teste
 ├── includes/string_*           # Consulta ao STRING: script e rede salva
 ├── includes/hubs_cytoscape.*   # Grau dos hubs no Cytoscape: script e resultado salvo
+├── includes/figuras.R          # Salva as figuras do relatório como arquivos PNG
 ├── includes/mirna*             # Consulta de microRNAs: script, resultado salvo e conferência dos artigos
 ├── data/                       # Dados locais, fora do Git
 ├── resultados/                 # Tabelas e redes geradas no render, fora do Git
+├── _quarto.yml                 # Ordem de renderização dos dois documentos
 └── .github/workflows/main.yml  # Renderização e publicação no GitHub Pages
 ```
 

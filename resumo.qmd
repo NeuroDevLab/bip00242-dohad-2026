@@ -1,0 +1,242 @@
+---
+title: "Machos × fêmeas na placenta de camundongos expostos a estresse pré-natal"
+subtitle: "Reanálise do conjunto GSE287771 — resumo expandido"
+lang: pt
+author:
+  - name: Eduarda Colchete
+    affiliations:
+      - ref: ufrgs
+  - name: Lincolm Aguiar
+    orcid: 0000-0003-3750-7019
+    corresponding: true
+    affiliations:
+      - ref: ufrgs
+      - ref: bioaiq
+affiliations:
+  - id: ufrgs
+    name: "PPG Bioquímica, ICBS, UFRGS"
+  - id: bioaiq
+    name: "BioAIQ, Porto Alegre"
+date: last-modified
+date-format: "DD/MM/YYYY"
+format:
+  typst:
+    papersize: a4
+    margin:
+      x: 2.5cm
+      y: 2.5cm
+    fontsize: 11pt
+    mainfont: "Libertinus Serif"
+    number-sections: true
+    toc: false
+bibliography: references.bib
+---
+
+```{r}
+#| label: numeros
+#| include: false
+
+# Este documento não refaz a análise: ele lê as tabelas que o relatório (main.qmd)
+# escreve em resultados/. Renderize main.qmd antes.
+stopifnot("Renderize main.qmd antes de resumo.qmd" = file.exists("resultados/numeros.csv"))
+
+# Figuras do relatório salvas como arquivos PNG, para entrar aqui e nos anexos
+source("includes/figuras.R")
+salvar_figuras()
+
+tabela <- function(arquivo) read.csv(file.path("resultados", arquivo))
+chaves <- tabela("numeros.csv")
+num <- setNames(chaves$valor, chaves$chave)
+
+milhar <- function(x) format(x, big.mark = ".", decimal.mark = ",", trim = TRUE)
+decimal <- function(x, n) formatC(x, format = "f", digits = n, decimal.mark = ",")
+italico <- function(x) paste0("*", x, "*", collapse = ", ")
+
+pareado <- tabela("deg_machos_vs_femeas_estresse_pareado.csv")
+ajuste <- tabela("deg_machos_vs_femeas_estresse_pareado_com_ajuste.csv")
+e_deg <- function(x) !is.na(x$lista) & x$lista != ""
+conta_deg <- function(x) c(DEG = sum(e_deg(x)), UP = sum(x$lista %in% "UP"), DOWN = sum(x$lista %in% "DOWN"),
+                           fdr = sum(!is.na(x$padj) & x$padj < 0.05))
+n_par <- conta_deg(pareado)
+n_aju <- conta_deg(ajuste)
+# Cada CSV está ordenado pelo p-valor do seu modelo, então pareamos pelo identificador
+mesmo_gene <- match(pareado$ensembl, ajuste$ensembl)
+stopifnot("Os dois modelos têm genes diferentes" = !anyNA(mesmo_gene))
+degs_nos_dois <- sum(e_deg(pareado) & e_deg(ajuste)[mesmo_gene] &
+                       sign(pareado$log2FC) == sign(ajuste$log2FC[mesmo_gene]))
+
+meta <- tabela("metadados.csv")
+no_estresse <- meta$contraste_principal == "TRUE" | meta$contraste_principal %in% TRUE
+
+# Enriquecimento: só termos com pelo menos dois genes da lista, como no relatório
+go <- tabela("go_ora.csv")
+kegg <- tabela("kegg_ora.csv")
+enriquecidos <- function(x, criterio, modelo = "Pareado") {
+  x[x$p.adjust < 0.05 & x$Count >= 2 & x$criterio == criterio & x$modelo == modelo, ]
+}
+go_oficial <- enriquecidos(go, "Oficial")
+go_exp <- enriquecidos(go, "Exploratória")
+kegg_oficial <- enriquecidos(kegg, "Oficial")
+kegg_exp <- enriquecidos(kegg, "Exploratória")
+via <- function(x, nome) x[match(nome, x$Description), ]
+
+nos <- tabela("string_nos.csv")
+arestas <- tabela("string_arestas.csv")
+alta <- arestas[arestas$score >= 0.7, ]
+hubs <- tabela("hubs.csv")
+hubs_deg <- hubs[hubs$rede == "DEGs", ]
+hubs_exp <- hubs[hubs$rede != "DEGs", ]
+
+mirna <- tabela("mirna_pares.csv")
+genes_mirna <- read.csv("includes/mirna_genes.csv")
+conferencia <- read.csv("includes/mirna_conferencia.csv")
+diretos <- nrow(conferencia)
+confirmados <- sum(conferencia$confirmado %in% TRUE)
+bases <- read.csv("includes/mirna_bases.csv")
+cytoscape <- read.csv("includes/hubs_cytoscape.csv")
+versao_base <- function(nome) bases$source_version[bases$source_name == nome]
+```
+
+## Resumo {.unnumbered}
+
+O estresse materno na gestação é um fator de risco para transtornos do neurodesenvolvimento, e a placenta é um dos tecidos em que seus efeitos podem ser específicos de cada sexo. Reanalisamos os dados públicos de RNA-Seq de placenta de camundongo em E13 do estudo GSE287771 [@maurer2025; @gse287771], com o contraste machos × fêmeas dentro do grupo estresse. Como a exposição é materna, comparamos irmãos da mesma ninhada, em um modelo pareado por ninhada com as `r sum(no_estresse)` amostras das 6 ninhadas expostas. Dos `r num[["genes_testados"]]` genes testados, `r n_par[["DEG"]]` são diferencialmente expressos (padj \< 0,05 e |log2FC| ≥ 1), quase todos mais expressos nos machos; com ajuste pela composição do tecido, restam `r n_aju[["DEG"]]`, e nenhum gene é significativo nos dois modelos. A análise de componentes principais mostrou que a maior fonte de variação é a quantidade de decídua, tecido materno, e não o sexo ou o tratamento: em `r num[["ninhadas_macho_decidua"]]` das 6 ninhadas a amostra do macho tem mais decídua que a da irmã, e a troca de rótulos que mais produz genes significativos é justamente a que alinha os grupos com a decídua. Não houve enriquecimento de termos GO ou vias KEGG entre os genes diferencialmente expressos. A rede do STRING tem `r sum(alta$entre_degs %in% c("TRUE", TRUE))` arestas de confiança alta entre esses genes, com um grupo da via *Wnt* (*Wnt10a*, *Fzd2* e *Sfrp5*). A predição de microRNAs apontou `r sum(mirna$candidato %in% c("TRUE", TRUE))` pares candidatos, e a conferência dos artigos do miRTarBase sustentou `r confirmados` dos `r diretos` pares com ensaio direto. Concluímos que, neste conjunto, a diferença entre os sexos não pode ser separada com segurança da composição do tecido amostrado.
+
+**Palavras-chave:** DOHaD; estresse pré-natal; placenta; diferenças entre os sexos; RNA-Seq.
+
+## Introdução
+
+A hipótese das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD) propõe que exposições em períodos críticos do desenvolvimento influenciam a saúde ao longo da vida [@barker2007; @gluckman2008]. O estresse pré-natal é uma dessas exposições e está associado a maior risco de transtornos do neurodesenvolvimento [@maurer2025].
+
+A placenta ocupa uma posição central nessa hipótese: é a interface entre mãe e feto, regula o transporte de nutrientes e responde ao ambiente materno. Diferenças entre placentas de machos e de fêmeas são descritas em várias espécies, tanto na estrutura quanto na resposta a insultos ambientais, e podem contribuir para efeitos específicos de cada sexo na prole [@rosenfeld2015]. @maurer2025 submeteram fêmeas prenhes de camundongo a estresse por contenção e relataram, na placenta, respostas transcricionais em direções opostas nos dois sexos.
+
+Um conjunto como esse traz um desafio metodológico típico da área. Como a exposição ocorre na mãe, a unidade experimental é a ninhada, e irmãos não são réplicas independentes. Além disso, a placenta de camundongo é um tecido composto: a amostra pode incluir decídua, de origem materna, e membranas fetais vizinhas, em proporções que variam com a dissecção.
+
+**Pergunta e hipótese.** Quais genes têm expressão diferente entre as placentas de irmãos e irmãs expostos ao mesmo estresse materno? Nossa hipótese era que essa diferença fosse além dos genes dos cromossomos sexuais e incluísse genes ligados à função da placenta, o que seria coerente com os efeitos específicos de cada sexo descritos no estudo original.
+
+## Objetivo
+
+Reanalisar os dados de RNA-Seq do GSE287771 no contraste machos × fêmeas dentro do grupo estresse, percorrendo expressão diferencial, enriquecimento funcional, rede de associação entre proteínas, genes centrais e predição de microRNAs reguladores, e avaliar até que ponto as diferenças encontradas podem ser atribuídas ao sexo.
+
+## Metodologia
+
+**Dados.** Matriz de contagens brutas e valores de TPM do GSE287771 [@gse287771], com 24 amostras de placenta de camundongo em E13, de fêmeas e machos, dos grupos controle e estresse. Conferimos a correspondência entre colunas e amostras, os identificadores Ensembl, as contagens inteiras não negativas e o sexo de cada amostra pela expressão de *Ddx3y*. O arquivo de contagens tem `r num[["genes_no_arquivo"]]` genes e não inclui genes do cromossomo Y nem o *Xist*, que aparecem apenas na tabela de TPM.
+
+**Unidade experimental.** O GEO não informa a ninhada. Inferimos a ninhada pelo prefixo do nome da biblioteca, leitura compatível com as 6 ninhadas independentes por condição e sexo descritas no artigo. As 24 amostras vêm de 13 ninhadas; no grupo estresse são 6 ninhadas, cada uma com uma fêmea e um macho.
+
+**Filtro e exploração.** Mantivemos os genes com pelo menos 10 contagens em pelo menos 6 amostras, o tamanho do menor grupo, restando `r num[["genes_testados"]]` genes. A análise de componentes principais usou a transformação VST do DESeq2, sem informar os grupos. Para interpretar os componentes, calculamos escores de composição do tecido a partir de marcadores de decídua (*Prl8a2*, *Dcn*, *Des*, *A2m*, *Htra3*) e de saco vitelino (*Afp*, *Apoa4*, *Ttr*, *Cubn*, *Amn*). Nenhuma amostra foi excluída.
+
+**Expressão diferencial.** Usamos o DESeq2 [@love2014] com as contagens brutas e teste de Wald, no modelo pareado `~ ninhada + sexo`, com a fêmea como referência: log2FC positivo indica maior expressão nos machos. Como análise de sensibilidade, repetimos o modelo incluindo os dois escores de composição (`~ ninhada + decídua + saco vitelino + sexo`). Um gene é diferencialmente expresso (DEG) com FDR de Benjamini-Hochberg menor que 5% e |log2FC| ≥ 1. Para avaliar quantos genes o modelo aponta sem um efeito de sexo, repetimos a análise trocando os rótulos dos dois irmãos em parte das ninhadas, nas 31 trocas possíveis.
+
+**Enriquecimento funcional.** Análise de super-representação (ORA) com o clusterProfiler [@wu2021], para genes UP e DOWN separadamente, nos domínios BP, MF e CC da Gene Ontology [@ashburner2000] e nas vias de camundongo (mmu) do KEGG [@kanehisa2025]. O universo são os genes que receberam FDR no contraste e têm identificador Entrez no `org.Mm.eg.db` `r num[["versao_org_mm"]]` (GO de `r num[["data_go"]]`; KEGG de `r num[["data_kegg"]]`), com correção de Benjamini-Hochberg dentro de cada domínio ou lista. Usamos duas listas: a oficial, com os DEGs, e uma exploratória, com todos os genes de FDR \< 5%, sem o corte de log2FC, cujos resultados servem apenas para levantar hipóteses. Só interpretamos termos com pelo menos dois genes da lista.
+
+**Rede e genes centrais.** Construímos a rede no STRING 12.5 [@szklarczyk2025] para *Mus musculus*, a partir dos genes codificadores, com score combinado ≥ 0,7 e sem interatores externos, consultando todos os canais de evidência. Exportamos nós e arestas para o Cytoscape [@shannon2003], com log2FC na cor e score na espessura. O grau de conectividade foi calculado no Cytoscape `r cytoscape$cytoscape[1]`, com o NetworkAnalyzer `r cytoscape$networkanalyzer[1]`, e conferido contra a contagem de arestas no R.
+
+**MicroRNAs.** Partimos dos hubs das duas redes e dos DEGs do modelo com ajuste. As previsões vêm do TargetScan `r versao_base("TargetScan")` [@agarwal2015; @mcgeary2019], pelo pacote multiMiR [@ru2014]: um par é candidato com score context++ ≤ −0,2 e sítio conservado ou confirmação do miRDB `r versao_base("miRDB")` [@chen2020] com score ≥ 80. A evidência prévia vem do miRTarBase `r versao_base("miRTarBase")` [@huang2022]; para cada par com ensaio direto, lemos o resumo do artigo citado no PubMed para conferir se ele trata daquele microRNA e daquele gene.
+
+**Reprodutibilidade.** Todo o código está em um documento Quarto que baixa os dados, refaz a análise e gera as figuras e tabelas. O ambiente é uma imagem Docker com as versões fixadas, listadas ao final do relatório.
+
+## Resultados
+
+### A maior fonte de variação é a composição do tecido
+
+Os dois primeiros componentes principais somam `r num[["variancia_pc1_pc2"]]`% da variância e não separam as amostras por tratamento nem por sexo. O primeiro acompanha quase perfeitamente o escore de decídua e o segundo, o de saco vitelino. Três amostras, todas fêmeas, se afastam das demais por terem baixa expressão dos marcadores de decídua. Como as amostras incluem a decídua, a explicação mais provável é a quantidade de tecido materno recolhida na dissecção, que o artigo original não descreve.
+
+### Expressão diferencial entre os sexos
+
+```{r}
+#| label: tbl-deg
+#| echo: false
+#| tbl-cap: "Machos × fêmeas no grupo estresse: genes testados e significativos. DEG: padj < 0,05 e |log2FC| ≥ 1. UP / DOWN: mais / menos expressos nos machos."
+
+knitr::kable(
+  data.frame(
+    Modelo = c("Pareado", "Pareado com ajuste"),
+    Testados = milhar(c(nrow(pareado), nrow(ajuste))),
+    `FDR < 5%` = c(n_par[["fdr"]], n_aju[["fdr"]]),
+    DEGs = c(n_par[["DEG"]], n_aju[["DEG"]]),
+    `UP / DOWN` = paste(c(n_par[["UP"]], n_aju[["UP"]]), "/", c(n_par[["DOWN"]], n_aju[["DOWN"]])),
+    check.names = FALSE
+  ),
+  row.names = FALSE, align = "lrrrr"
+)
+```
+
+No modelo pareado, `r n_par[["DEG"]]` genes são DEGs, `r n_par[["UP"]]` deles mais expressos nos machos (@tbl-deg e @fig-volcano). Com o ajuste pela composição do tecido restam `r n_aju[["DEG"]]` genes, e `r if (degs_nos_dois == 0) "nenhum gene é DEG" else paste(degs_nos_dois, "genes são DEGs")` nos dois modelos. Há `r num[["fdr_nos_dois_modelos"]]` genes com FDR \< 5% nos dois modelos e na mesma direção, mas nenhum deles alcança |log2FC| ≥ 1 em ambos.
+
+![Volcano plot de machos × fêmeas no grupo estresse, sem e com ajuste pela composição do tecido. Os nomes indicam os 10 DEGs de menor p-valor em cada modelo.](resultados/figuras/fig-volcano-sexo.png){#fig-volcano width=100%}
+
+Dois resultados indicam que o modelo detecta diferenças reais entre os sexos, ainda que pequenas: *Eif2s3x* e *Kdm5c*, que escapam da inativação do cromossomo X em camundongos [@berletch2015], são menos expressos nos machos. Os dois ficam abaixo do corte de log2FC. Os marcadores clássicos do cromossomo Y não puderam ser testados, porque não constam do arquivo de contagens.
+
+### A decídua explica boa parte dos genes encontrados
+
+![Escore de decídua dos irmãos de cada ninhada do grupo estresse. Cada linha une a fêmea e o macho da mesma ninhada.](resultados/figuras/fig-decidua-pares.png){#fig-decidua width=75%}
+
+Em `r num[["ninhadas_macho_decidua"]]` das 6 ninhadas, a amostra do macho tem escore de decídua maior que a da irmã, com diferença grande em duas delas (@fig-decidua). Nas 12 amostras controle, que não entram neste contraste, `r num[["pct_degs_decidua"]]`% dos DEGs têm correlação maior que 0,5 com o escore de decídua, contra `r num[["pct_genes_decidua"]]`% de todos os genes testados. Sem essas duas ninhadas, os DEGs caem de `r n_par[["DEG"]]` para `r num[["degs_sem_r7r8"]]`.
+
+A troca de rótulos reforça essa leitura. Das 31 trocas possíveis, `r num[["trocas_acima_pareado"]]` produziram tantos DEGs quanto os rótulos reais no modelo pareado; com o ajuste, foram `r num[["trocas_acima_ajuste"]]`. A única troca que supera os rótulos reais, com `r num[["maior_troca_degs"]]` DEGs, inverte apenas a ninhada `r num[["maior_troca_ninhada"]]` — a única em que a fêmea tem mais decídua que o macho — e passa a separar, em todos os pares, o irmão com mais decídua do irmão com menos.
+
+### Enriquecimento funcional
+
+Nenhum termo GO e nenhuma via KEGG com pelo menos dois genes atingiu padj \< 0,05 entre os DEGs, nos dois modelos. Relatamos esse resultado sem afrouxar os critérios. A lista exploratória, com todos os genes de FDR \< 5%, tem `r nrow(go_exp)` termos GO significativos (@fig-go), `r sum(go_exp$direcao == "UP")` entre os genes UP e `r sum(go_exp$direcao == "DOWN")` entre os DOWN, e `r nrow(kegg_exp)` vias KEGG.
+
+Os termos UP reúnem matriz extracelular, degradação de colágeno e enzimas lisossômicas, e seus genes acompanham o escore de decídua nas amostras controle. Os termos DOWN reúnem desenvolvimento da placenta e transporte de aminoácidos, com genes do labirinto, como as sincitinas, *Igf2* e *Cdkn1c*; a correlação desses genes com a decídua é negativa, mas fraca. No KEGG, as vias significativas da lista exploratória são *`r via(kegg_exp, "Other glycan degradation")$Description`* (padj = `r decimal(via(kegg_exp, "Other glycan degradation")$p.adjust, 3)`) e *`r via(kegg_exp, "Proteoglycans in cancer")$Description`* (padj = `r decimal(via(kegg_exp, "Proteoglycans in cancer")$p.adjust, 3)`), ambas entre os genes UP.
+
+![Termos GO da lista exploratória, no modelo pareado: até cinco termos de menor padj por direção e domínio.](resultados/figuras/fig-go-exploratoria.png){#fig-go width=100%}
+
+As duas direções podem ter a mesma causa: uma amostra com mais decídua tem, proporcionalmente, menos labirinto, e os genes do tecido fetal parecem menos expressos.
+
+### Rede de associação e genes centrais
+
+A rede dos DEGs tem `r sum(nos$deg_oficial %in% c("TRUE", TRUE))` nós e apenas `r sum(alta$entre_degs %in% c("TRUE", TRUE))` arestas com score ≥ 0,7, entre 5 genes. A rede exploratória tem `r nrow(nos)` nós e `r nrow(alta)` arestas, mais do que o esperado para genes sorteados do genoma — o que também ocorre quando os genes vêm de um mesmo tipo de tecido e, portanto, não demonstra efeito do sexo.
+
+```{r}
+#| label: tbl-hubs
+#| echo: false
+#| tbl-cap: "Genes centrais (hubs) de cada rede, pelo grau com score ≥ 0,7 calculado no Cytoscape. ρ com decídua: correlação de Spearman nas 12 amostras controle."
+
+knitr::kable(
+  with(hubs, data.frame(
+    Rede = rede,
+    Gene = paste0("*", gene, "*"),
+    Grau = grau,
+    log2FC = decimal(log2FC, 2),
+    padj = formatC(fdr, format = "e", digits = 1, decimal.mark = ","),
+    DEG = ifelse(deg_oficial %in% c("TRUE", TRUE), "Sim", "Não"),
+    `ρ com decídua` = decimal(rho_decidua, 2),
+    check.names = FALSE
+  )),
+  row.names = FALSE, align = "llrrrlr"
+)
+```
+
+A rede dos DEGs não tem um hub de fato: o maior grau é `r max(hubs_deg$grau)`, com três genes empatados (@tbl-hubs). Eles formam um triângulo da via *Wnt* — *Wnt10a*, o ligante; *Fzd2*, o receptor; e *Sfrp5*, um inibidor secretado —, todos mais expressos nos machos. Essa via participa da implantação, da decidualização e da diferenciação da placenta [@sonderegger2010]. Como o grupo reúne um ativador e um inibidor, não é possível dizer se a via está mais ou menos ativa.
+
+Na rede exploratória, *`r hubs_exp$gene[1]`* fica em primeiro, com `r hubs_exp$grau[1]` arestas, seguido de *`r hubs_exp$gene[2]`* e *`r hubs_exp$gene[3]`* (@fig-hubs). Aparece ainda um grupo de genes com *imprinting* ligados entre si (*Igf2*, *Cdkn1c*, *Mest*, *Dlk1*, *Plagl1* e *Dio3*), todos um pouco menos expressos nos machos, tema próximo da DOHaD [@varrault2006; @constancia2002]. A evidência, porém, é fraca: nenhum é DEG, as diferenças são menores que |log2FC| = 1 e *Snrpn*, que também tem *imprinting* e faz parte do grupo, vai na direção oposta.
+
+![Sub-rede dos hubs. A cor mostra o log2FC e a espessura, o score. O número dentro do nó é o grau na rede exploratória; contorno preto marca os DEGs.](resultados/figuras/fig-hubs.png){#fig-hubs width=100%}
+
+### MicroRNAs que podem regular esses genes
+
+A consulta partiu de `r nrow(genes_mirna)` genes e encontrou `r sum(mirna$candidato %in% c("TRUE", TRUE))` pares candidatos. O miRTarBase registra `r sum(nchar(mirna$experiment) > 0)` pares já testados para esses genes, dos quais `r diretos` com ensaio direto. A leitura dos resumos no PubMed sustentou `r confirmados` deles: um cita um artigo retratado, outro um estudo de outra espécie e dois descrevem alvos diferentes da mesma via. Sem essa conferência, *Tgfb1* pareceria o gene com mais evidência experimental, e nenhum de seus pares se confirmou.
+
+O candidato com melhor apoio é o par miR-141/200a e *Igf2*: os dois microRNAs reduzem a atividade de um repórter com a região 3' UTR de *Igf2* e a expressão de IGF2 em células-tronco do trofoblasto de camundongo [@saha2015] — mesma espécie e mesmo tecido deste estudo. O par, porém, não atingiu nosso corte de previsão, e *Igf2* não é DEG. Como os dados são de RNA-Seq convencional, que não mede microRNAs, não inferimos sua expressão nem sua atividade.
+
+## Discussão
+
+**A hipótese não foi confirmada.** Esperávamos diferenças entre os sexos em genes da função placentária, além dos cromossomos sexuais. Encontramos uma lista de `r n_par[["DEG"]]` genes que, à primeira vista, sustentaria essa leitura: ela inclui matriz extracelular, via *Wnt* e genes do labirinto. Três evidências convergentes, porém, mostram que a maior parte dessa lista acompanha a quantidade de decídua amostrada, e não o sexo do feto: a composição do tecido domina os componentes principais; os machos têm mais decídua em quase todas as ninhadas e os DEGs se correlacionam com esse escore em amostras independentes; e o ajuste pela composição reduz a lista a `r n_aju[["DEG"]]` genes, sem nenhum em comum. O teste de troca de rótulos fecha o argumento, porque o arranjo que mais produz genes significativos é o que melhor separa as amostras pela decídua.
+
+Isso não prova que não haja diferença entre os sexos. Sexo e decídua estão parcialmente confundidos neste conjunto, e com 6 pares não é possível separá-los. O comportamento esperado de *Eif2s3x* e *Kdm5c* mostra que diferenças reais existem e podem ficar abaixo do corte de log2FC adotado.
+
+**Relação com o estudo original.** @maurer2025 descrevem respostas placentárias opostas entre os sexos. Nosso contraste é outro: comparamos machos e fêmeas dentro do grupo estresse, o que não equivale a testar a interação sexo × estresse. Na análise complementar que fizemos no relatório, essa interação não apontou nenhum gene.
+
+**Contexto de DOHaD.** Os temas que emergem — transporte de nutrientes, desenvolvimento do labirinto e genes com *imprinting* como *Igf2* e *Mest* — são centrais para a hipótese DOHaD e para a ideia de que a placenta medeia efeitos do ambiente materno sobre a prole [@rosenfeld2015]. Justamente por isso convém ser cauteloso: são resultados de uma lista exploratória, em um contraste que não inclui o grupo controle, e compatíveis com uma diferença de composição do tecido.
+
+**Limitações.** (i) A ninhada foi inferida pelo prefixo do nome da biblioteca, e não informada pelos autores. (ii) Os escores de composição vêm dos próprios dados de expressão, e os marcadores foram escolhidos entre os genes de maior peso nos primeiros componentes, de modo que não são uma confirmação independente; além disso, ajustar por eles removeria um eventual efeito real sobre a decídua. (iii) O arquivo de contagens não traz genes do cromossomo Y nem o *Xist*. (iv) Não há informação de lote ou de data de coleta. (v) O poder estatístico é baixo: 6 pares, com 5 graus de liberdade no modelo pareado e 3 com o ajuste. (vi) O enriquecimento não demonstra ativação ou inibição de uma via, a associação no STRING não é interação física demonstrada, a centralidade na rede não indica função causal e a predição de microRNAs não é evidência de regulação.
+
+## Conclusão
+
+No contraste machos × fêmeas dentro do grupo estresse do GSE287771, a diferença de expressão não pode ser separada com segurança da quantidade de decídua presente em cada amostra. As diferenças que resistem a todos os controles são pequenas e concentradas em genes do cromossomo X que escapam da inativação. Para avançar nessa pergunta, seria preciso registrar ou controlar a composição do tecido na dissecção, medir os microRNAs nas mesmas amostras e aumentar o número de ninhadas. O principal resultado prático desta reanálise é metodológico: em placenta, a variação na proporção de tecido materno pode gerar listas de genes grandes e biologicamente plausíveis, que se desfazem quando a composição é levada em conta.
+
+## Anexos {.unnumbered}
+
+Relatório completo, com todo o código comentado, as tabelas e as figuras: `main.qmd` e `main.html`. Metadados organizados: `resultados/metadados.csv`. Tabelas completas do DESeq2, da GO, do KEGG, da rede, dos hubs e dos pares microRNA–gene, e as figuras em arquivos: pasta `resultados/`. Redes em GraphML, para o Cytoscape: `resultados/string_rede_degs.graphml` e `resultados/string_rede_exploratoria.graphml`. Scripts das consultas externas e do cálculo do grau: pasta `includes/`. Ambiente de execução, com as versões: `docker/Dockerfile` e a seção *Session information* do relatório.

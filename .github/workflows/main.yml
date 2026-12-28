@@ -26,9 +26,10 @@ jobs:
         uses: actions/checkout@v7
       - name: Render report
         run: |
-          quarto render main.qmd
+          quarto render
           mkdir -p _site
           cp main.html _site/index.html
+          cp resumo.pdf _site/
           cp -r resultados _site/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5

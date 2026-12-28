@@ -2123,6 +2123,33 @@ ggplot(pos, aes(x, y)) +
 ## Session information
 
 ```{r}
+#| label: numeros-resumo
+#| echo: false
+
+# Números do relatório que o resumo expandido (resumo.qmd) usa e não consegue
+# recalcular a partir das tabelas de resultados/.
+numeros <- c(
+  genes_no_arquivo       = milhar(nrow(counts)),
+  genes_testados         = milhar(nrow(contagens_deg)),
+  variancia_pc1_pc2      = format(round(sum(variancia[1:2]))),
+  ninhadas_macho_decidua = format(sum(dif_decidua > 0)),
+  pct_degs_decidua       = format(pct_decidua(ids_mf)),
+  pct_genes_decidua      = format(pct_decidua(rownames(contagens_deg))),
+  degs_sem_r7r8          = format(sum(sem_r7r8$sig)),
+  fdr_nos_dois_modelos   = format(length(fdr_dois)),
+  trocas_acima_pareado   = trocas_acima("Pareado"),
+  trocas_acima_ajuste    = trocas_acima("Pareado com ajuste"),
+  maior_troca_degs       = format(maior_troca$genes),
+  maior_troca_ninhada    = maior_troca$ninhadas,
+  versao_org_mm          = versao_org,
+  data_go                = data_go,
+  data_kegg              = data_kegg
+)
+write.csv(data.frame(chave = names(numeros), valor = unname(numeros)),
+          "resultados/numeros.csv", row.names = FALSE)
+```
+
+```{r}
 #| label: session-info
 sessionInfo()
 ```
