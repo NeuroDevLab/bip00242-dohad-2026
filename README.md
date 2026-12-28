@@ -85,6 +85,8 @@ Na primeira execução, [`includes/packages.R`](includes/packages.R) instala os 
 
 Os testes com rótulos embaralhados levam alguns minutos, por isso os resultados já estão salvos em `includes/permutacao_sexo.csv` e `includes/permutacao_deg.csv`. Se você mudar o filtro, os modelos ou o critério de DEG, apague esses arquivos e renderize de novo para recalcular.
 
+A publicação usa um ambiente fixo: uma imagem Docker com as versões de R, Quarto e pacotes travadas, publicada em registro privado e mantida fora deste repositório. Você não precisa dela para reproduzir a análise — as versões efetivas de cada pacote ficam registradas na seção *Session information*, ao final do relatório.
+
 ## Estrutura
 
 ``` text
