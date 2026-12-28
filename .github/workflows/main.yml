@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/bioaiq/${{ vars.GHCR_BIOAIQ_QUARTO_RUNTIME }}
+      image: ghcr.io/bioaiq/quarto-r-runtime:1.1.0
       credentials:
         username: ${{ secrets.GHCR_BIOAIQ_USERNAME }}
         password: ${{ secrets.GHCR_BIOAIQ_TOKEN }}
