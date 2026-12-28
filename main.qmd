@@ -344,6 +344,11 @@ tendencia <- data.frame(
 tendencia <- subset(tendencia, n >= 20)
 
 # Reprodutibilidade com GGPlot. O que for randomico, vai partir desse seed.
+# O seed aqui e mero artefato computacional. Na computação NÃO EXISTE número randômico.
+# Tem até uma turminha dedicada a criar uma lib de número randomico usando como seed
+# as ocorrencias de raios atmósféricos (que temos medição em tempo real do mundo todo),
+# mas...tudo cai a zero/um...nào haverá implementação segura o suficiente para ser
+# randômico verdadeiro.
 seed_dohad<-242
 
 set.seed(seed_dohad)
@@ -679,14 +684,23 @@ fatores_pca <- list(
   "Escore de saco vitelino"   = escore(marcadores[["Saco vitelino"]])
 )
 
+# Precisamos de ajusar o R^2 porque em precisamos homogenizar as diferentes categorias
+# que haverão em nosso resultado, sendo um n ninhada não tão expressivo. Isso poderia
+# fazer com que categorias mais frequentes possam explicar o componente da PCA, para isso
+# usamos o R^2 para evitar que um componente da PCA seja explicado pelo modo força bruta.
 r2_ajustado <- function(pc, fator) max(0, summary(lm(pc ~ fator))$adj.r.squared)
-tabela_pca <- sapply(1:4, function(i) {
+
+# E vamos ser modestos, apenas nos 4 primeiros componentes da PCA, já os comparamos e é
+# nesse grupo que está a maioria das informações biologicamente relevantes.
+
+pca_filter <- 1:4
+tabela_pca <- sapply(pca_filter, function(i) {
   sapply(fatores_pca, function(f) 100 * r2_ajustado(pca$x[, i], f))
 })
 
 fatores_df <- data.frame(
   fator = factor(rep(names(fatores_pca), times = 4), levels = rev(names(fatores_pca))),
-  pc    = factor(rep(rotulo_pc(1:4), each = length(fatores_pca)), levels = rotulo_pc(1:4)),
+  pc    = factor(rep(rotulo_pc(pca_filter), each = length(fatores_pca)), levels = rotulo_pc(pca_filter)),
   r2    = as.vector(tabela_pca)
 )
 
@@ -733,9 +747,17 @@ meta_deg$decidua       <- as.vector(scale(escore(marcadores[["Decídua"]])))
 meta_deg$saco_vitelino <- as.vector(scale(escore(marcadores[["Saco vitelino"]])))
 contagens_deg <- as.matrix(counts[manter, ])
 
+# Sem de-para aqui porque no dado já está o código Ensembl, logo só fazer 
+# match pela keytype.
 nomes_deg <- AnnotationDbi::mapIds(org.Mm.eg.db::org.Mm.eg.db, keys = rownames(contagens_deg), column = "SYMBOL", keytype = "ENSEMBL")
 
 # Formatação dos números no texto e nas tabelas
+# O R é multiparadigma, mas falta um conceito chamado Domain Driven Development, ou mesmo
+# Single Responsability Principal, ou até mesmo Do Not Repeat Yourself., mas são conceitos
+# expressivos em Engenharia de Softare que podem ser demais para uma linguagem de 4GL (4º 
+# Generation Language):  
+#  [ 00 11 ](1GL) --> [MOV, PUK](2GL) -->[main(int a)](3GL)---->[sapply(x, `[`, 2)](4GL)
+#       binário         machine code     compiler/interpreter    api/framework
 milhar <- function(x) format(x, big.mark = ".", decimal.mark = ",", trim = TRUE)
 cientifico <- function(x) formatC(x, format = "e", digits = 1, decimal.mark = ",")
 decimal <- function(x, n) formatC(x, format = "f", digits = n, decimal.mark = ",", big.mark = ".")
@@ -743,8 +765,7 @@ quantos <- function(n) if (n == 0) "nenhum gene" else paste(n, if (n == 1) "gene
 
 # Metadados organizados, com as amostras do contraste principal identificadas
 dir.create("resultados", showWarnings = FALSE)
-write.csv(data.frame(amostra = rownames(meta_deg), meta_deg, contraste_principal = meta_deg$tratamento == "Stress"),
-          "resultados/metadados.csv", row.names = FALSE)
+write.csv(data.frame(amostra = rownames(meta_deg), meta_deg, contraste_principal = meta_deg$tratamento == "Stress"), "resultados/metadados.csv", row.names = FALSE)
 
 # Somente o grupo estresse: 6 ninhadas, cada uma com uma fêmea e um macho
 no_estresse    <- meta_deg$tratamento == "Stress"
@@ -799,6 +820,8 @@ italico <- function(x) paste0("*", x, "*", collapse = ", ")
 #| echo: false
 #| tbl-cap: "Machos vs. fêmeas no grupo estresse: genes testados e significativos. DEG: FDR < 5% e |log2FC| ≥ 1. UP / DOWN: mais / menos expressos nos machos."
 
+# auto explicativo, mas se precisar:
+# help(kable, package="knitr")
 knitr::kable(
   do.call(rbind, lapply(levels(deg_mf$modelo), function(m) {
     x <- subset(deg_mf, modelo == m)
@@ -914,12 +937,10 @@ Na @fig-heatmap-sexo, a diferença não é a mesma em todas as ninhadas. O contr
 #| fig-width: 7
 #| fig-height: 4.5
 
-pares_mf <- data.frame(ninhada = meta_sexo$ninhada, decidua = meta_sexo$decidua,
-                       sexo = factor(ifelse(meta_sexo$sexo == "Female", "Fêmea", "Macho"), levels = c("Fêmea", "Macho")))
+pares_mf <- data.frame(ninhada = meta_sexo$ninhada, decidua = meta_sexo$decidua, sexo = factor(ifelse(meta_sexo$sexo == "Female", "Fêmea", "Macho"), levels = c("Fêmea", "Macho")))
 pares_mf$destaque <- pares_mf$ninhada %in% c("R7", "R8")
 # Diferença macho - fêmea do escore em cada ninhada
-dif_decidua <- with(pares_mf, tapply(decidua[sexo == "Macho"], ninhada[sexo == "Macho"], sum) -
-                              tapply(decidua[sexo == "Fêmea"], ninhada[sexo == "Fêmea"], sum))
+dif_decidua <- with(pares_mf, tapply(decidua[sexo == "Macho"], ninhada[sexo == "Macho"], sum) - tapply(decidua[sexo == "Fêmea"], ninhada[sexo == "Fêmea"], sum))
 
 # Os DEGs acompanham a decídua? Medimos só nas 12 amostras controle, que não entraram no contraste
 expr_ctrl <- edgeR::cpm(contagens_deg, log = TRUE)[, !no_estresse]
@@ -958,8 +979,8 @@ Para saber quantos genes o modelo aponta quando o rótulo não corresponde ao se
 #| fig-width: 9
 #| fig-height: 3.6
 
-# O cálculo leva alguns minutos, por isso o resultado fica salvo em um CSV.
-# Se a análise mudar (filtro, modelos, FDR ou log2FC), apague o CSV e renderize de novo.
+# O cálculo leva alguns minutos, por isso o resultado fica salvo em um csv.
+# Se a análise mudar (filtro, modelos, FDR ou log2FC), apague o csv e renderize de novo.
 if (!file.exists("includes/permutacao_sexo.csv")) {
   source("includes/permutacao_sexo.R")
 }
@@ -1097,6 +1118,15 @@ O efeito do estresse na expressão gênica é pequeno (@tbl-deg). Dos `r milhar(
 #| fig-width: 9
 #| fig-height: 8
 
+# No requisito temos log2FC >= 1. Isso pode ser restritivo para um volcano-plot. No 
+# volcano plot, queremos ter a visão dos genes em graus de expressão. Se a análise for
+# exploratória, o filtro de log2FC nào faz sentido. Você não inicia uma exploração dos dados
+# a partir de thresholds, mas vamos partir que os pressupostos de pergunta estejam satisfeitos
+# e como 10, 5, 20 e outros números que são de nossa licença cientifica, podemos admitir
+# log2FC >= 1, entregar a atividade e achar que fizemos um excelente trabalho! Não. Nào mesmo
+# se os pressupostos (não só a estatistica se apropria desse termo) não estiverem 
+# fundamentados.
+
 volcano <- subset(deg, contraste %in% names(sexos) & !is.na(p))
 classes <- c("UP", "DOWN", "FDR < 5%, efeito menor", "Não significativo")
 volcano$classe <- factor(
@@ -1127,18 +1157,12 @@ ggplot(volcano[order(volcano$sig_fdr), ], aes(log2FC, -log10(p), colour = classe
 lista_deg <- subset(deg, contraste %in% names(sexos) & sig)
 lista_deg$direcao <- ifelse(lista_deg$log2FC > 0, "UP", "DOWN")
 lista_deg <- lista_deg[order(lista_deg$contraste, lista_deg$modelo, -sign(lista_deg$log2FC), lista_deg$fdr), ]
-knitr::kable(
-  with(lista_deg, data.frame(contraste, modelo, direcao, paste0("*", gene, "*"),
-                             decimal(baseMean, 1), decimal(log2FC, 2), cientifico(p), cientifico(fdr))),
-  col.names = c("Contraste", "Modelo", "Lista", "Gene", "baseMean", "log2FC", "p-valor", "padj"),
-  row.names = FALSE, align = "llllrrrr"
-)
+knitr::kable(with(lista_deg, data.frame(contraste, modelo, direcao, paste0("*", gene, "*"), decimal(baseMean, 1), decimal(log2FC, 2), cientifico(p), cientifico(fdr))), col.names = c("Contraste", "Modelo", "Lista", "Gene", "baseMean", "log2FC", "p-valor", "padj"), row.names = FALSE, align = "llllrrrr")
 
 # Tabela completa do DESeq2 (todos os genes), um CSV por contraste e modelo.
 # O workflow copia a pasta resultados/ para o site.
 arquivos_deg <- expand.grid(modelo = names(modelos), contraste = names(sexos), stringsAsFactors = FALSE)
-arquivos_deg$csv <- paste0("resultados/deg_", c(Female = "femeas", Male = "machos")[sexos[arquivos_deg$contraste]],
-                           "_", gsub(" ", "_", tolower(arquivos_deg$modelo)), ".csv")
+arquivos_deg$csv <- paste0("resultados/deg_", c(Female = "femeas", Male = "machos")[sexos[arquivos_deg$contraste]], "_", gsub(" ", "_", tolower(arquivos_deg$modelo)), ".csv")
 for (i in seq_len(nrow(arquivos_deg))) {
   x <- subset(deg, contraste == arquivos_deg$contraste[i] & modelo == arquivos_deg$modelo[i])
   saida <- setNames(x[, names(colunas)], colunas)
@@ -1220,6 +1244,33 @@ O roteiro da análise define modelo, critério e entregas, mas não prevê algum
 #| echo: false
 #| tbl-cap: "Alertas para cada DEG. Correlação entre irmãos: expressão da fêmea e do macho da mesma ninhada, descontada a média do tratamento (11 pares)."
 
+# Log normalization. Essa é uma parte interessante, mas muitas vezes não tratada com
+# o "rigor". Em projetos de tecnologia, um erro pequeno pode ter uma catástrofe gigante
+# vejamos o bug no software estabilizador do Boeing 737 Max. Centenas de pessoas morreram
+# porque um o software tinha um bug que causava erro no estabilizador vertical, um bug de
+# p < 0.05, e o p chegou a valores dentro do 0,05, o aviao virava uma montanha russa de
+# destino tragicamente previsível. Mas, em biociências eu vejo as pessoas empregando a palavra
+# "rigor" quando aceitam 5%. E porque 5%, porque ficou consolidado. Ai vem p-hacking, e o 
+# rigor vai embora. E é viável dizer que com um log2FC > 8 que 99,9999% dos profissionais
+# em biociencias sentem arrepios de log, quadrados (R^2, por exemplo), exponenciais em 
+# qualquer contexto, até notação científica. E ainda assim lidam o tempo todo com:
+# pKa, pH, kcat, distribuição de Poisson (diz poá-sõ) etc.
+# Vejamos na tabela de normalizadas:
+# Vamos ver três linhas com colunas (as seis primeiras já nos dá um exemplo)
+#                          N1_12       N2_4       N3_16        N4_1       N5_11       N7_7
+# ENSMUSG00000000001 9989.821198 7937.54305 8785.273050 7744.358545 8329.625552 8694.41454
+# ENSMUSG00000000028  291.274969  322.33677  412.604503  285.012459  296.570793  338.74342
+# ENSMUSG00000000037    3.901004    2.68614    6.594136    4.560199    2.229856    9.81865
+#
+# Após a operação de log2:
+#                        N1_12      N2_4      N3_16      N4_1     N5_11      N7_7
+# ENSMUSG00000000001 13.286388 12.954659 13.1010356 12.919116 13.024209 13.086039
+# ENSMUSG00000000028  8.191182  8.336894  8.6921081  8.159934  8.217089  8.408302
+# ENSMUSG00000000049  1.848265  8.643466  0.9575576  2.744215  2.119284  6.148891
+# 
+# A mesma matriz, mas os valores estao muito mais ajustados entre si. Fica mais fácil
+# perceber o quão distantes estão entre si após a etapa. Antes a linha 3 e a linha 1
+# distoavam tanto que poderiamos pensar em quem delas é outlier.
 log_norm <- log2(normalizadas[manter, ] + 1)
 
 # Irmãos: a mesma ninhada na mesma posição das duas matrizes
