@@ -1,3 +1,4 @@
+.DS_Store
 .Rproj.user
 .Rhistory
 .RData
@@ -6,3 +7,13 @@ data/raw/
 data/metadata/
 data/processed/
 resultados/
+.quarto/
+
+# Runtime mantido fora deste repositório
+docker/
+
+main.html
+resumo.pdf
+
+/.quarto/
+**/*.quarto_ipynb

@@ -34,14 +34,48 @@ bibliography: references.bib
 editor: visual
 ---
 
+<!--
+Nota dos autores sobre como este relatório foi produzido. Fica em comentário:
+não aparece no texto renderizado, mas acompanha o código.
+
+Assistência de IA. O relatório foi escrito com apoio do Claude (Anthropic),
+pela interface Claude Code, na escrita e na revisão do código em R, na
+organização do documento e na redação do texto. As decisões de análise, a
+interpretação dos resultados e a revisão final são dos autores, que respondem
+pelo conteúdo.
+
+Convenções de código e engenharia de software. O código em R, nos chunks e nos
+arquivos de includes/, segue o Tidyverse Style Guide, conferido com o pacote
+lintr e seus linters padrão; as poucas exceções são blocos de saída de console
+mantidos no formato original, onde o alinhamento em colunas carrega a
+informação. As consultas a serviços externos (STRING, multiMiR e Cytoscape)
+têm o resultado salvo em CSV no repositório, de modo que a renderização não
+depende de serviço online nem muda quando as bases são atualizadas.
+
+Reprodutibilidade e publicação. A execução acontece em uma imagem Docker com
+as versões de R, Quarto e pacotes fixadas. A definição dessa imagem é mantida
+fora deste repositório; as versões efetivas de R e de cada pacote ficam
+registradas na seção Session information, ao final do relatório. A análise é
+reprodutível a partir do código deste repositório, que é público e está no
+GitHub. A publicação é automática: a cada push na branch main, o GitHub
+Actions renderiza o relatório e o resumo expandido e publica o resultado no
+GitHub Pages (.github/workflows/main.yml). Nenhum arquivo renderizado é
+versionado; tudo é gerado pelo processo.
+
+Infraestrutura. A BioAIQ (https://bioaiq.com/) é a consultoria em dados
+biomédicos que cedeu os recursos tecnológicos do projeto. A LincolmLabs
+(https://lincolmlabs.com.br) garantiu o hardening e toda a automação em nuvem
+e no GitHub.
+-->
+
 ```{r}
 #| label: setup
 #| include: false
 #| echo: false
 #| warning: false
 
-# Aqui carregamos os pacotes necessários. O script decide se precisa ou nào instalar o pacote,
-# tal que somente pacotes faltantes são instalados.
+# Aqui carregamos os pacotes necessários. O script decide se precisa ou nào
+# instalar o pacote, tal que somente pacotes faltantes são instalados.
 source("includes/packages.R")
 ```
 
@@ -51,6 +85,8 @@ A hipótese das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD, do in
 
 Neste trabalho, usamos esse conjunto de dados para validar, na prática, os conteúdos da disciplina de Bioinformática para DOHaD. O estudo é adequado a esse objetivo porque reúne uma exposição materna bem definida, um tecido central para a interface entre mãe e feto e um delineamento que permite avaliar diferenças entre os sexos. Ele também traz um desafio típico da área: como a exposição ocorre na mãe, a unidade experimental é a ninhada, e irmãos não podem ser tratados como réplicas independentes. A partir de dados públicos, percorremos as etapas de obtenção dos arquivos, validação das matrizes de contagem e de TPM, conferência dos metadados e definição da estratégia estatística, com código aberto e reprodutível.
 
+**Pergunta e hipótese.** O contraste do nosso grupo é machos × fêmeas no grupo estresse: quais genes têm expressão diferente entre as placentas de irmãos e irmãs expostos ao mesmo estresse materno? Nossa hipótese é que essa diferença vai além dos genes dos cromossomos sexuais e inclui genes ligados à função da placenta, o que seria coerente com os efeitos específicos de cada sexo descritos no estudo original [@maurer2025].
+
 ## Data
 
 ```{r}
@@ -58,77 +94,170 @@ Neste trabalho, usamos esse conjunto de dados para validar, na prática, os cont
 #| message: false
 #| echo: false
 
-# Nesse chunk usamos as definiçòes do dataset, começando pelo GEO Accession Number 
-# definido na atividade
+# Nesse chunk usamos as definiçòes do dataset, começando pelo GEO Accession
+# Number definido na atividade
 
-geoAccessionNumber <- "GSE287771"
+geo_accession <- "GSE287771"
 
-# Em seguida criamos as pastas que usaremos para trablhar. Essas pastas nào sobem para o git
-# pois estão anotadas no .gitignore, assim nào inflamos o git com arquivos grandes.
+# Em seguida criamos as pastas que usaremos para trablhar. Essas pastas nào
+# sobem para o git pois estão anotadas no .gitignore, assim nào inflamos o git
+# com arquivos grandes.
 dir.create("data/raw", showWarnings = FALSE, recursive = TRUE)
 dir.create("data/metadata", showWarnings = FALSE, recursive = TRUE)
 dir.create("data/processed", showWarnings = FALSE, recursive = TRUE)
 
-# E vamos baixar os arquivos suplementares (raw data)
-# Mas só vamos descompactar os arquivos se eles ainda não tiverem sido descompactados
-if (!file.exists(paste0("data/raw/", geoAccessionNumber, "/", geoAccessionNumber, "_Raw_Counts_All_Samples.csv.gz"))) {
+# E vamos baixar os arquivos suplementares (raw data) Mas só vamos descompactar
+# os arquivos se eles ainda não tiverem sido descompactados
+arquivo_counts <- paste0(
+  "data/raw/", geo_accession, "/", geo_accession,
+  "_Raw_Counts_All_Samples.csv.gz"
+)
+if (!file.exists(arquivo_counts)) {
   # Baixamos os arquivos suplementares do GEO
   # invisible() evita que a tabela de arquivos baixados apareça no relatório
-  invisible(getGEOSuppFiles(geoAccessionNumber, baseDir = "data/raw"))
+  invisible(getGEOSuppFiles(geo_accession, baseDir = "data/raw"))
 }
 
+# Na atividade diz: foram disponibilizados dois arquivos de metadados, sendo uma
+# versão simplificada, elaborada para facilitar a organização das amostras e a
+# realização das análises, e uma tabela suplementar do estudo original, contendo
+# informações adicionais sobre o delineamento experimental. Utilizem o arquivo
+# simplificado para a identificação inicial das idades e dos tratamentos e
+# consultem a tabela suplementar e os registros do GEO para obter informações
+# complementares sobre sexo, ninhada e lote de sequenciamento. Eventuais
+# divergências entre os arquivos deverão ser verificadas antes do início das
+# análises. Porém preferimos ir direto no GEO pois os dados suplementares teriam
+# que ser lidos de lá.
+
 # Fixamos o diretório de trabalho
-raw_dir <- paste0("data/raw/", geoAccessionNumber)
+raw_dir <- paste0("data/raw/", geo_accession)
 
 # Nosso arquivo de contagens brutas (read count) naão normalizadas.
 counts <- read.csv(
-  file.path(raw_dir, "GSE287771_Raw_Counts_All_Samples.csv.gz"), row.names = 1, check.names = FALSE)
+  file.path(raw_dir, "GSE287771_Raw_Counts_All_Samples.csv.gz"),
+  row.names = 1,
+  check.names = FALSE
+)
 
 # Nosso arquivo de Transcript Per Million
 tpm <- read.csv(
-  file.path(raw_dir, "GSE287771_TPM_All_Samples.csv.gz"), row.names = 1, check.names = FALSE)
+  file.path(raw_dir, "GSE287771_TPM_All_Samples.csv.gz"),
+  row.names = 1,
+  check.names = FALSE
+)
 
 # Não precisamos da variável raw_dir depois de usá-la nesse chunk
 rm(raw_dir)
 ```
 
-Vamos validar os dados
+Vamos validar os dados. Zero trust, técnica de cybersecurity em que o acesso é validado entre cada camada de um sistema. O mesmo aqui. Se os dados do GEO estiverem corretos, nossas validações sobre os dados serão sem problemas.
 
 ```{r}
 #| label: validate-geo
 #| echo: false
 #| message: false
 
-# Aqui colocamos um conjuto de validações que precisam ser verdaderias para que possamos
-# seguir com as análises. Se qualquer uma delas falhar, nem precisa seguir, está errado.
+# Aqui colocamos um conjuto de validações que precisam ser verdaderias para que
+# possamos seguir com as análises. Se qualquer uma delas falhar, nem precisa
+# seguir, está errado. Considerando os dos arquivso de dados, o de counts e o
+# TPM (Transcript Per Milion), em que:
+#  Amostras diferentes: implica que o número de colunas nos dois arquivos
+#    precisam ser iguais.
+#  Coluna não numérica: se na pipeline que gerou os arquivos não houve cuidado
+#    pela equipe que disponibilizou sobre os nomes de colunas, podemos terminar
+#    com arquivos que exigam uso e escapes em nomes de colunas. Validamos isso.
+#  Valores ausentes: o que o nome indica. Há alguma observação sem valor, ou
+#    seja, com NA? Se tiver, podemos ter problemas com as análises subsequentes
+#    e até mesmo valores errados.
+#  Valores negativos: DESeq2 e edgeR esperam matrizes de contagens com
+#    observações em valores inteiros maiores que zero, ou seja, conjunto dos
+#    numeros inteiros Z. Mas há outras evidencias que se a matriz de counts tem
+#    valores negativos, então ela já passou por alguma etapa de normalização ou
+#    escalonamento.
+#  Counts não inteiros: na linha acima explicamos sobre o conjunto de Z para
+#    DESeq2 e edgeR, e Z (inteiro) não é R (reais). Computacionalmente esses
+#    frameworks não alocam ponto flutuante nos arrays, logo, decimais não são
+#    bem-vindos em uma matriz de counts.
+#  TPM não soma 1e6: TPM = Transcript Per Million, logo não há como a soma de
+#    colunas ser maior que um 1.000.0000 ou 1e6. E, uma marge de 1000 (1e3) na
+#    crítica. Com isso podemos aceitar valores entre 999.000 e 1.001.000, por
+#    margem de segurança. Naturalmente esse limiar de segurança em 1000 é
+#    empírico, amplamente aceito na literatura. É o mesmo de admitir um erro de
+#    0,1%. Viável.
 stopifnot(
   "Amostras diferentes" = identical(colnames(counts), colnames(tpm)),
-  "Coluna não numérica" = all(sapply(counts, is.numeric), sapply(tpm, is.numeric)),
+  "Coluna não numérica" = all(
+    sapply(counts, is.numeric),
+    sapply(tpm, is.numeric)
+  ),
   "Valores ausentes"    = !anyNA(counts) && !anyNA(tpm),
   "Valores negativos"   = all(counts >= 0) && all(tpm >= 0),
   "Counts não inteiros" = all(counts == round(counts)),
   "TPM não soma 1e6"    = all(abs(colSums(tpm) - 1e6) < 1e3)
 )
 
-# E sempre buscamos a informação como consta no GEO. 
-gse  <- GEOquery::getGEO(geoAccessionNumber, getGPL = FALSE)[[1]]
+# E sempre buscamos a informação como consta no GEO. E isso é util porque
+# podemos obter mais informações sobre o experimento, o projeto, equipe. etc.
+gse  <- GEOquery::getGEO(geo_accession, getGPL = FALSE)[[1]]
+
+# no console, aqui mesmo do RStudio, supondo que está rodando esse script no
+# RStudio, digitar gse vai ser impresso:
+# > gse
+# class: RangedSummarizedExperiment
+# dim: 0 24
+# metadata(3): experimentData annotation protocolData
+# assays(1): exprs
+# rowData names(0):
+#   colnames(24): GSM8751124 GSM8751125 ... GSM8751146 GSM8751147
+# colData names(46): title geo_accession ... tissue.ch1 treatment.ch1 O "dim: 0
+# 24" indica que matriz de arrays nao está no GEO e será lida via arquivos Por
+# isso na linha que criamos o gse está [[1]]. Se tivesse mais de um,e podemos
+# validar com
+# length(gse), usariamos o que nos interessa.
+
 info <- SummarizedExperiment::colData(gse)
 partes <- strsplit(as.character(info$title), ",")
+# Partes será:
+# > partes
+# [[1]]
+# [1] "E13 placenta" "Female"       "Ctrl"         "Replicate 1"
+# Aqui um conceito interessantíssimo. O R é uma linguagem funcional. :-O Isso
+# implica que f(g(x)) é muito bem vindo no R e. O paradigma funcional é uma das
+# caracteristicas de linguagens de programação. Elas podem ser orientadas a
+# objetos (Java, C++). Hoje as lingagens são multiparadigmas, como o Java que
+# era fortemnte tipado orientado a objetos e hoje é também funcional. E isso
+# implica aqui agora. Pois em vez de criar toda uma estrutura complexa em código
+# para atingir nosso objetivo, que é tirar um dado de um array dinamico, podemos
+# usar o paradigma funcional do R para chamar a função [ em cada elemento do
+# array. Modo tilt on: função [ No R, o colchete (talvez em homenagem a
+# co-autora desse trabalho, a Eduarda Colchete :-D), é também lido como uma
+# funçao que pode ser dinamicamente acessado. Assim, o sapply irá: para cada
+# elemento da lista de partes, chame a funcão [ no elemento e retorne o indice
+# n. No R indicamos que vamos passar uma função por parâmetro como ``.
 meta <- data.frame(
   row.names  = sub("Library name: ", "", info$description),
   sexo       = sapply(partes, `[`, 2),
   tratamento = sapply(partes, `[`, 3)
 )
-stopifnot("Amostras não batem com o GEO" = setequal(rownames(meta), colnames(counts)))
+
+# Se os dados do GEO não conferirem com o que temos nos arquivos, mesmo baixando
+# do GEO, precisamos parar pois ficará errado.
+stopifnot(
+  "Amostras não batem com o GEO" = setequal(rownames(meta), colnames(counts))
+)
 meta <- meta[colnames(counts), ]
 
-# Qualidade por amostra; Ddx3y é um gene do cromossomo Y usado como controle de qualidade
-# nessa pipeline. O gene Ddx3y é expresso em todos os machos, mas em nenhuma fêmea.
-# Se alguma anotação ficou errada, essa verificaçào irá mostrar.
-meta$reads_milhoes <- round(colSums(counts) / 1e6, 1)
+# Qualidade por amostra; Ddx3y é um gene do cromossomo Y usado como controle de
+# qualidade nessa pipeline. O gene Ddx3y é expresso em todos os machos, mas em
+# nenhuma fêmea. Se alguma anotação ficou errada, essa verificaçào irá mostrar.
+meta$reads_milhoes <- round(colSums(counts) / 1e6, 1) # 1e6 = 1.000.000
 meta$genes         <- colSums(counts > 0)
-meta$ddx3y_tpm     <- unlist(tpm["ENSMUST00000091190", ])
-stopifnot("Sexo não confere" = all((meta$ddx3y_tpm > 1) == (meta$sexo == "Male")))
+meta$ddx3y_tpm     <- unlist(tpm["ENSMUST00000091190", ]) # T de transcrito
+
+# Estamos validando se o que está nos dados com a coluna sexo
+stopifnot(
+  "Sexo não confere" = all((meta$ddx3y_tpm > 1) == (meta$sexo == "Male"))
+)
 ```
 
 A @tbl-amostras resume as amostras do estudo e a qualidade de cada uma.
@@ -140,8 +269,10 @@ A @tbl-amostras resume as amostras do estudo e a qualidade de cada uma.
 
 knitr::kable(
   meta[order(meta$sexo, meta$tratamento), ],
-  col.names = c("Amostra", "Sexo", "Tratamento", "Reads (milhões)",
-                "Genes detectados", "*Ddx3y* (TPM)"),
+  col.names = c(
+    "Amostra", "Sexo", "Tratamento", "Reads (milhões)", "Genes detectados",
+    "*Ddx3y* (TPM)"
+  ),
   digits = 1,
   align = "lllrrr",
   format.args = list(big.mark = ".", decimal.mark = ",")
@@ -153,14 +284,20 @@ A @fig-ddx3y mostra essa separação: o gene *Ddx3y*, do cromossomo Y, é expres
 ```{r}
 #| label: fig-ddx3y
 #| echo: false
-#| fig-cap: "TPM do gene *Ddx3y* em cada amostra, por sexo. A linha tracejada marca o limite de 1 TPM."
+#| fig-cap: >
+#|   TPM do gene *Ddx3y* em cada amostra, por sexo. A linha tracejada marca o
+#|   limite de 1 TPM.
 #| fig-width: 9
 #| fig-height: 5
 
 # Mesmo limite usado na validação: acima de 1 TPM, o gene é considerado expresso
 ddx3y <- data.frame(
   amostra  = factor(rownames(meta), levels = rev(sort(rownames(meta)))),
-  sexo     = factor(meta$sexo, levels = c("Female", "Male"), labels = c("Fêmeas", "Machos")),
+  sexo     = factor(
+    meta$sexo,
+    levels = c("Female", "Male"),
+    labels = c("Fêmeas", "Machos")
+  ),
   tpm      = meta$ddx3y_tpm,
   expressao = ifelse(meta$ddx3y_tpm > 1, "Expresso", "Não expresso")
 )
@@ -172,9 +309,14 @@ ggplot(ddx3y, aes(tpm, amostra, colour = sexo)) +
   facet_wrap(~sexo, scales = "free_y") +
   # Círculo cheio = gene expresso; círculo vazio = gene não expresso
   scale_shape_manual(values = c("Expresso" = 19, "Não expresso" = 21)) +
-  scale_colour_manual(values = c("Fêmeas" = BIOAIQ_ORANGE, "Machos" = BIOAIQ_PURPLE),
-                      guide = "none") +
-  scale_x_continuous(limits = c(0, NA), expand = expansion(mult = c(0.04, 0.05))) +
+  scale_colour_manual(
+    values = c("Fêmeas" = BIOAIQ_ORANGE, "Machos" = BIOAIQ_PURPLE),
+    guide = "none"
+  ) +
+  scale_x_continuous(
+    limits = c(0, NA),
+    expand = expansion(mult = c(0.04, 0.05))
+  ) +
   labs(x = "Ddx3y (TPM)", y = "Amostra", shape = "Gene Ddx3y") +
   theme_bioaiq(legend_position = "bottom")
 ```
@@ -195,11 +337,15 @@ O GEO não informa a ninhada de cada amostra. Inferimos a ninhada pelo prefixo d
 # A ninhada é o prefixo do nome da amostra: N1_12 pertence à ninhada N1
 meta$ninhada <- sub("_.*$", "", rownames(meta))
 
+# Uma pipeline de validação onde Ninhada com mais de um tratamento: a exposição
+# é da mãe, então cada ninhada só pode
+#   ter um tratamento
+# Irmãos do mesmo sexo: dentro de cada sexo, cada ninhada só pode contribuir com
+# uma amostra
 stopifnot(
-  # A exposição é da mãe, então cada ninhada só pode ter um tratamento
-  "Ninhada com mais de um tratamento" =
-    all(tapply(meta$tratamento, meta$ninhada, function(x) length(unique(x))) == 1),
-  # Dentro de cada sexo, cada ninhada só pode contribuir com uma amostra
+  "Ninhada com mais de um tratamento" = all(
+    tapply(meta$tratamento, meta$ninhada, function(x) length(unique(x))) == 1
+  ),
   "Irmãos do mesmo sexo" = !anyDuplicated(meta[, c("ninhada", "sexo")])
 )
 
@@ -214,7 +360,8 @@ knitr::kable(ninhadas, row.names = FALSE)
 
 Como mostra a @tbl-ninhadas, são 24 amostras de 13 ninhadas (7 controle e 6 estresse). Em 11 delas há um par de irmãos, sempre uma fêmea e um macho. A estratégia depende do contraste:
 
-- **Estresse vs. controle dentro de cada sexo (análise principal):** há uma amostra por ninhada, ou seja, 6 ninhadas independentes por grupo. Não é preciso agregar.
+- **Machos vs. fêmeas no grupo estresse (contraste principal):** são 6 ninhadas, cada uma com uma fêmea e um macho. Os irmãos são comparados dentro da própria ninhada, que entra no modelo como efeito fixo (análise pareada).
+- **Estresse vs. controle dentro de cada sexo (análise complementar):** há uma amostra por ninhada, ou seja, 6 ninhadas independentes por grupo. Não é preciso agregar.
 - **Efeito do estresse com os dois sexos juntos e interação sexo × estresse:** irmãos entram no mesmo modelo. A ninhada é tratada como efeito aleatório (bloco), com a correlação entre irmãos estimada por `duplicateCorrelation` (limma). As 24 amostras não são tratadas como 24 exposições independentes.
 
 A ninhada não pode entrar como efeito fixo junto com o tratamento, porque cada ninhada recebeu um único tratamento e os dois efeitos ficariam confundidos.
@@ -226,22 +373,24 @@ Genes com poucas contagens variam muito entre as amostras por ruído de contagem
 ```{r}
 #| label: fig-baixa-expressao
 #| echo: false
-#| fig-cap: "Quanto menor a contagem, maior a variabilidade (CV) do gene. Linha preta: CV mediano. Linha tracejada: limiar de 10 contagens."
+#| fig-cap: >
+#|   Quanto menor a contagem, maior a variabilidade (CV) do gene. Linha preta:
+#|   CV mediano. Linha tracejada: limiar de 10 contagens.
 #| fig-width: 9
 #| fig-height: 5.5
 
-# Regra do filtro: pelo menos 10 contagens em pelo menos n amostras,
-# em que n é o tamanho do menor grupo (sexo x tratamento)
-# Aqui usamos o limiar 10 para criar o efeito visual de segmentar onde os dados 
-# ficam com baixa qualidade. O modelo matemático mostra que o CV fica pior acima de
-# 10, mas aqui tem um caso de RNA ou DNA, ovo ou galinha, porque precisamos criar o gráfico
-# primeiro para ver onde o CV começa a ficar ruim. Depois que temos o valor, e ele é
-# 10, voltamos no código e colocamos o limiar <- 10, porque já vimos antes qeu depois disso
-# não nos interessa. E podemos, agora, anotar no gráfico onde visualmente faz sentido
-# segmentar o CV.
-# Assim, se interessado no futuro quiser saber "de onde veio esse 10?", já digo, veio 
-# do próprio gráfico e depois com o valor ajustamos o gráfico para ficar visualmente
-# interessante onde o limiar faz sentido.
+# Regra do filtro: pelo menos 10 contagens em pelo menos n amostras, em que n é
+# o tamanho do menor grupo (sexo x tratamento) Aqui usamos o limiar 10 para
+# criar o efeito visual de segmentar onde os dados ficam com baixa qualidade. O
+# modelo matemático mostra que o CV fica pior acima de 10, mas aqui tem um caso
+# de RNA ou DNA, ovo ou galinha, porque precisamos criar o gráfico primeiro para
+# ver onde o CV começa a ficar ruim. Depois que temos o valor, e ele é 10,
+# voltamos no código e colocamos o limiar <- 10, porque já vimos antes qeu
+# depois disso não nos interessa. E podemos, agora, anotar no gráfico onde
+# visualmente faz sentido segmentar o CV. Assim, se interessado no futuro quiser
+# saber "de onde veio esse 10?", já digo, veio do próprio gráfico e depois com o
+# valor ajustamos o gráfico para ficar visualmente interessante onde o limiar
+# faz sentido.
 limiar <- 10
 menor_grupo <- min(table(meta$sexo, meta$tratamento))
 manter <- rowSums(counts >= limiar) >= menor_grupo
@@ -253,31 +402,67 @@ normalizadas <- sweep(as.matrix(counts), 2, fatores, "/")
 variabilidade <- data.frame(
   media = rowMeans(normalizadas),
   cv    = apply(normalizadas, 1, sd) / rowMeans(normalizadas),
-  filtro = factor(ifelse(manter, "Mantido", "Removido"), levels = c("Mantido", "Removido"))
+  filtro = factor(
+    ifelse(manter, "Mantido", "Removido"),
+    levels = c("Mantido", "Removido")
+  )
 )
 
-# CV mediano em faixas de expressão
+# CV mediano em faixas de expressão. Se os dados tivessem erro e a etapa de
+# validação fosse ignorada, aqui é outro ponto onde ela seria evidente em
+# expectativa. A fução cut teria um valor bem diferente. Porque log10 iria
+# produzir -Inf ou NaN (Not a Number), o que faria cut gerar NA ou mesmo falhar.
+# E isso nao está explicito no código, mas estaria em uma observação na enésima
+# linha da matriz de counts. Aqui estamos aplicando a media da variabilidade em
+# faixas de mesmo comprimento, literalmente criando uma escala intervalar onde
+# cada valor de media cairia em um dos intervalos. O breaks = 40 implica que a
+# função cut vai pegar o maximo e o mínimo de log10 da media medir o delta
+# (maximo - minimo) e dividir por 40. As medições individuais seráo alocadas
+# nesse blocos.
 faixa <- cut(log10(variabilidade$media), breaks = 40)
 tendencia <- data.frame(
   media = 10^tapply(log10(variabilidade$media), faixa, median),
   cv    = tapply(variabilidade$cv, faixa, median),
   n     = as.vector(table(faixa))
 )
+# Não precisamos perder tempo com valores baixos demais. Poderiamos em outro
+# momento, não nesse. E, para tal, tendencias com menos de 20 genes não nos
+# interessa. E por que o 20? com breaks = 40, podemos usar formula: breaks / 2 =
+# limite inferior de n; tal que breaks e 20 não têm nada a ver um com outro. :-D
+# Podemos literalmente usar o valor de breaks e n que quisermos. Não estão
+# interligados e não há respaldo na literatura para isso. :-)
 tendencia <- subset(tendencia, n >= 20)
 
-# Sorteamos a ordem dos pontos para um grupo não esconder o outro
-set.seed(1)
+# Reprodutibilidade com GGPlot. O que for randomico, vai partir desse seed. O
+# seed aqui e mero artefato computacional. Na computação NÃO EXISTE número
+# randômico. Tem até uma turminha dedicada a criar uma lib de número randomico
+# usando como seed as ocorrencias de raios atmósféricos (que temos medição em
+# tempo real do mundo todo), mas...tudo cai a zero/um...nào haverá implementação
+# segura o suficiente para ser randômico verdadeiro.
+seed_dohad <- 242
+
+set.seed(seed_dohad)
 ggplot(variabilidade[sample(nrow(variabilidade)), ], aes(media, cv)) +
   geom_point(aes(colour = filtro), size = 0.7, alpha = 0.35) +
   geom_line(data = tendencia, linewidth = 1.1, color = BIOAIQ_GREEN) +
   geom_vline(xintercept = limiar, linetype = "dashed", linewidth = 0.8) +
-  scale_x_log10(breaks = c(1, 10, 100, 1000, 10000, 100000),
-                labels = c("1", "10", "100", "1.000", "10.000", "100.000")) +
-  scale_y_log10(breaks = c(0.05, 0.1, 0.2, 0.5, 1, 2, 5),
-                labels = c("5%", "10%", "20%", "50%", "100%", "200%", "500%")) +
-  scale_colour_manual(values = c(Mantido = BIOAIQ_PURPLE, Removido = BIOAIQ_ORANGE)) +
+  scale_x_log10(
+    breaks = c(1, 10, 100, 1000, 10000, 100000),
+    labels = c("1", "10", "100", "1.000", "10.000", "100.000")
+  ) +
+  scale_y_log10(
+    breaks = c(0.05, 0.1, 0.2, 0.5, 1, 2, 5),
+    labels = c("5%", "10%", "20%", "50%", "100%", "200%", "500%")
+  ) +
+  scale_colour_manual(
+    values = c(Mantido = BIOAIQ_PURPLE, Removido = BIOAIQ_ORANGE)
+  ) +
   guides(colour = guide_legend(override.aes = list(size = 3, alpha = 1))) +
-  labs(x = "Contagem média normalizada (escala log)", y = "CV (escala log)", colour = "Gene") +
+  labs(
+    x = "Contagem média normalizada (escala log)",
+    y = "CV (escala log)",
+    colour = "Gene"
+  ) +
   theme_bioaiq(legend_position = "bottom")
 ```
 
@@ -287,16 +472,64 @@ O filtro usa as contagens brutas de cada amostra, e a linha tracejada está na e
 
 ### Análise de expressão diferencial
 
-Usamos os genes que passaram pelo filtro e dois modelos para cada contraste:
+O contraste principal compara machos e fêmeas do grupo estresse com o DESeq2 (teste de Wald), no modelo pareado `~ ninhada + sexo`. A fêmea é a referência: valores positivos de log2FC (UP) indicam maior expressão nos machos. Como análise de sensibilidade, repetimos o modelo com os escores de decídua e de saco vitelino, descritos abaixo. Esse ajuste custa caro em um conjunto tão pequeno: com 12 amostras, restam 5 graus de liberdade no modelo pareado e só 3 com os escores.
+
+Essa comparação descreve a diferença entre os sexos **no estresse**. Ela não mostra que a resposta ao estresse difere entre os sexos, o que exige o teste de interação sexo × estresse.
+
+Na análise complementar, de estresse vs. controle, usamos os mesmos genes e dois modelos para cada contraste:
 
 - **Sem ajuste:** considera só o tratamento e estima o efeito total do estresse.
 - **Com ajuste:** inclui também os escores de decídua e de saco vitelino, porque a composição do tecido foi a maior fonte de variação na PCA.
 
 Nenhum dos dois é suficiente sozinho. Sem ajuste, diferenças de dissecção podem parecer efeito do estresse. Com ajuste, um efeito real do estresse sobre a decídua seria removido, e os escores vêm dos mesmos dados de expressão. Por isso, damos mais peso aos genes significativos nos dois modelos e na mesma direção.
 
-Os contrastes dentro de cada sexo usam o DESeq2 (teste de Wald). O efeito com os dois sexos juntos e a interação sexo × estresse usam o limma-voom, com a ninhada como bloco. O controle é a referência: valores positivos de log2FC indicam maior expressão no grupo estresse.
+Os contrastes de estresse vs. controle dentro de cada sexo também usam o DESeq2. O efeito com os dois sexos juntos e a interação sexo × estresse usam o limma-voom, com a ninhada como bloco. Nesses contrastes, o controle é a referência: valores positivos de log2FC indicam maior expressão no grupo estresse.
 
 O DESeq2 recebe as contagens brutas e faz a normalização internamente. Um gene é considerado diferencialmente expresso (DEG) com FDR (Benjamini-Hochberg) menor que 5% **e** \|log2FC\| ≥ 1, ou seja, expressão pelo menos duas vezes maior ou menor. O critério é o mesmo em todos os contrastes. O horário de coleta (ZT) não consta nos metadados usados e, por isso, não entrou como covariável.
+
+### Enriquecimento funcional
+
+**Listas de genes.** As etapas de enriquecimento, rede e microRNAs usam o contraste principal, machos vs. fêmeas no estresse. Usamos duas listas em cada modelo, sempre com UP e DOWN separados:
+
+- **Oficial:** os DEGs, com FDR \< 5% e \|log2FC\| ≥ 1.
+- **Exploratória:** todos os genes com FDR \< 5%, sem o corte de log2FC. Os genes desta lista não são chamados de DEGs, e os resultados servem só para levantar hipóteses.
+
+**Composição do tecido.** Como parte dos DEGs acompanha a decídua, informamos também a correlação dos genes de cada termo com o escore de decídua. Ela é calculada só nas amostras controle, que não participam do contraste.
+
+**Super-representação (ORA).** Testamos os termos da *Gene Ontology* (GO) [@ashburner2000] com o clusterProfiler [@wu2021], nos domínios Processo Biológico (BP), Função Molecular (MF) e Componente Celular (CC). O universo contém os genes que receberam FDR no contraste e que têm identificador Entrez no `org.Mm.eg.db`, e não o genoma inteiro. O ajuste de Benjamini-Hochberg é feito dentro de cada domínio, e só entram termos com 10 a 500 genes no universo.
+
+**Mínimo de dois genes.** Com listas muito curtas, um único gene já basta para um termo ter padj \< 0,05. Isso descreve o gene, e não um enriquecimento. Por isso, só interpretamos termos com pelo menos dois genes da lista.
+
+**Vias do KEGG.** O teste é o mesmo da GO, com as mesmas listas, o mesmo universo e o mesmo mínimo de dois genes. As vias são as de camundongo (`mmu`) do KEGG [@kanehisa2025], baixadas no momento do render. Para genes de camundongo, o identificador do KEGG é o próprio Entrez, então não há uma segunda conversão. Só uma parte dos genes tem via anotada, e o universo do teste se limita a eles. O ajuste de Benjamini-Hochberg é feito dentro de cada lista.
+
+### Rede de associação entre proteínas (STRING)
+
+**Genes.** Partimos dos genes com FDR \< 5% em pelo menos um dos modelos de machos vs. fêmeas no estresse, que incluem todos os DEGs. Ficam de fora os genes que o NCBI não classifica como codificadores de proteína; quando o NCBI não informa o tipo, vale a presença no STRING, que só contém proteínas. A análise principal é a dos DEGs. A rede com todos os genes de FDR \< 5% é exploratória.
+
+**Rede.** Usamos o STRING 12.5 [@szklarczyk2025] para *Mus musculus* (10090), com uma busca pelo identificador Ensembl e score combinado ≥ 0,7 (confiança alta). A rede tem só os genes consultados, sem interatores externos. As arestas entre 0,4 e 0,7 aparecem na figura apenas como contexto e não entram nas contagens principais. Consultamos todos os canais de evidência: vizinhança gênica, fusão, coocorrência, coexpressão, experimentos, bases curadas e mineração de texto.
+
+**Associação não é interação física.** Na rede funcional do STRING, uma aresta indica que duas proteínas participam de uma mesma função, e não que elas se ligam. Por isso, consultamos também a rede física, em que o score se refere a proteínas do mesmo complexo.
+
+### Genes centrais da rede (hubs)
+
+Ordenamos os genes pelo grau, que é o número de arestas de cada um com score ≥ 0,7. É a medida mais simples e a mais adequada para redes pequenas e fragmentadas, em que intermediação e proximidade dependem de caminhos que quase não existem. Listamos até dez genes em cada rede, a dos DEGs (principal) e a exploratória, com os empates indicados. O desempate usa o grau com score ≥ 0,4 e, depois, o menor padj.
+
+O grau com score ≥ 0,7 foi calculado no Cytoscape [@shannon2003], com o NetworkAnalyzer, a partir das redes exportadas em GraphML. Usamos a imagem Docker oficial, e o script `includes/hubs_cytoscape.py` repete o cálculo. O relatório confere se o resultado é igual à contagem de arestas feita no R, para todos os nós. O grau com score ≥ 0,4, do desempate, foi contado no R.
+
+### MicroRNAs que podem regular os genes
+
+**Genes.** Partimos dos hubs das duas redes e dos DEGs do modelo com ajuste presentes no STRING. Os demais DEGs ficaram de fora para manter a busca focada.
+
+**Previsão.** Usamos o TargetScan 8 para camundongo [@agarwal2015; @mcgeary2019], consultado pelo pacote multiMiR [@ru2014]. O score é o *context++*, uma estimativa do log2FC do mRNA causado pelo microRNA: quanto mais negativo, maior a repressão prevista. Um par é candidato quando tem score ≤ -0,2 (redução prevista de cerca de 13% ou mais) e atende a pelo menos um destes critérios:
+
+- o sítio é conservado entre espécies, segundo o TargetScan;
+- o miRDB 6 [@chen2020], um segundo algoritmo, também prevê o par, com score ≥ 80.
+
+O multiMiR informa o score e a conservação do sítio, mas não a posição nem o tipo (8mer, 7mer).
+
+**Evidência prévia.** Consultamos o miRTarBase 9 [@huang2022], também pelo multiMiR, para saber se algum par já foi testado e com que método. O miRTarBase chama de forte a evidência de ensaio repórter, *western blot* ou qPCR, e de fraca a de métodos em larga escala, como CLIP-Seq, microarranjos e sequenciamento. Para cada par com ensaio direto, lemos o resumo do artigo citado no PubMed, para conferir se ele trata mesmo daquele microRNA e daquele gene.
+
+Os dados deste estudo são de RNA-Seq convencional, que não mede microRNAs. Por isso, não inferimos expressão diferencial nem atividade deles.
 
 ## Results
 
@@ -324,36 +557,63 @@ mais_variaveis <- order(apply(vst_exp, 1, var), decreasing = TRUE)[1:500]
 pca <- prcomp(t(vst_exp[mais_variaveis, ]))
 
 # A fórmula da Variancia é: var = (sdev)^2, ou seja, desvio padrão ao quadrado.
-# Mas há que ter cuidado pois, na linha imediatametne acima, a variável pca
-# foi criada com prcomp (sigla de Principal Component). E a prcomp retorna o desvio padrão
-# de cada componente principal. Logo, para ter a variáncia precisamos de Var=sdev^2.
-# aqui vamos ter a proporção de cada componente sobre o variancia total, por isso o sum também.
-# Por fim, só multiplicxar por 100 para ter em percentual.
-# E onde será usado? No label do PCx(y%) nos gráficos de PC abaixo.
+# Mas há que ter cuidado pois, na linha imediatametne acima, a variável pca foi
+# criada com prcomp (sigla de Principal Component). E a prcomp retorna o desvio
+# padrão de cada componente principal. Logo, para ter a variáncia precisamos de
+# Var=sdev^2. aqui vamos ter a proporção de cada componente sobre o variancia
+# total, por isso o sum também. Por fim, só multiplicxar por 100 para ter em
+# percentual. E onde será usado? No label do PCx(y%) nos gráficos de PC abaixo.
 variancia <- 100 * pca$sdev^2 / sum(pca$sdev^2)
 rotulo_pc <- function(i) {
-  paste0("PC", i, " (", format(round(variancia[i], 1), decimal.mark = ",", nsmall = 1, trim = TRUE), "%)")
+  paste0(
+    "PC",
+    i,
+    " (",
+    format(round(variancia[i], 1), decimal.mark = ",", nsmall = 1, trim = TRUE),
+    "%)"
+  )
 }
 
+# Selecionamos os 4 primeiros componentes, que vimos que compreendem ao 3 salto.
 pca_df <- data.frame(meta, pca$x[, 1:4], amostra = rownames(meta))
-pca_df$sexo <- factor(pca_df$sexo, levels = c("Female", "Male"), labels = c("Fêmea", "Macho"))
-pca_df$tratamento <- factor(pca_df$tratamento, levels = c("Ctrl", "Stress"),
-                            labels = c("Controle", "Estresse"))
+pca_df$sexo <- factor(
+  pca_df$sexo,
+  levels = c("Female", "Male"),
+  labels = c("Fêmea", "Macho")
+)
+pca_df$tratamento <- factor(
+  pca_df$tratamento,
+  levels = c("Ctrl", "Stress"),
+  labels = c("Controle", "Estresse")
+)
 
-# Aqui é definida função grafico_pca porque usaremos multiplas vezes o mesmo bloco.
-# Iremos comparar o componente 1 com o 2 e o 3 com o 4. Lembrando que cada componete é um 
-# componete da PCA.
+# Aqui é definida função grafico_pca porque usaremos multiplas vezes o mesmo
+# bloco. Iremos comparar o componente 1 com o 2 e o 3 com o 4. Lembrando que
+# cada componete é um componete da PCA.
 grafico_pca <- function(x, y) {
   ggplot(pca_df, aes(.data[[paste0("PC", x)]], .data[[paste0("PC", y)]])) +
     geom_hline(yintercept = 0, colour = "grey80") +
     geom_vline(xintercept = 0, colour = "grey80") +
     geom_point(aes(fill = tratamento, shape = sexo), size = 4) +
-    ggrepel::geom_text_repel(aes(label = amostra), size = 3.5, seed = 1,
-                             box.padding = 0.6, point.padding = 0.4, max.overlaps = Inf) +
+    ggrepel::geom_text_repel(
+      aes(label = amostra),
+      size = 3.5,
+      seed = seed_dohad,
+      box.padding = 0.6,
+      point.padding = 0.4,
+      max.overlaps = Inf
+    ) +
     scale_shape_manual(values = c("Fêmea" = 21, "Macho" = 24)) +
-    scale_fill_manual(values = c(Controle = BIOAIQ_BLUE, Estresse = BIOAIQ_GREEN)) +
+    scale_fill_manual(
+      values = c(Controle = BIOAIQ_BLUE, Estresse = BIOAIQ_GREEN)
+    ) +
     guides(fill = guide_legend(override.aes = list(shape = 21))) +
-    labs(x = rotulo_pc(x), y = rotulo_pc(y), fill = "Tratamento", shape = "Sexo") +
+    labs(
+      x = rotulo_pc(x),
+      y = rotulo_pc(y),
+      fill = "Tratamento",
+      shape = "Sexo"
+    ) +
     theme_bioaiq(legend_position = "bottom")
 }
 ```
@@ -361,44 +621,57 @@ grafico_pca <- function(x, y) {
 ```{r}
 #| label: fig-pca-variancia
 #| echo: false
-#| fig-cap: "Porcentagem da variância explicada pelos dez primeiros componentes."
+#| fig-cap: >
+#|   Porcentagem da variância explicada pelos dez primeiros componentes.
 #| fig-width: 8
 #| fig-height: 4
 
-# E antes de começar na PCA, vamos ver como se comporta a variáncia.
-# Esse plot mostra como os componentes se distribuiem em % de variancia.
-# E outra  pegadinha para quem le o código no futuro: 1:10
-# O número mágico 10, porque usamos os componente 1 a 10, e não 1 a 20, ou 1 a 30
-# A técnica com maior acuidade e menor custo computacional/matemático: olhômetro!
-# Um plot com 20 componentes, ou 30 componentes, irá mostrar muitas barrinhas chegando a 
-# 1, mas nunca 1%. Nesse gráfico, especial, com o valor 13 chegamos a 1% de variancia.
-# Faz sentido? Nenhum. Olhando o gráfico com maior cuidado, podemos ver que há três saltos
-# de importancia, sendo eles:
+# E antes de começar na PCA, vamos ver como se comporta a variáncia. Esse plot
+# mostra como os componentes se distribuiem em % de variancia. E outra
+# pegadinha para quem le o código no futuro: 1:10 O número mágico 10, porque
+# usamos os componente 1 a 10, e não 1 a 20, ou 1 a 30 A técnica com maior
+# acuidade e menor custo computacional/matemático: olhômetro! Um plot com 20
+# componentes, ou 30 componentes, irá mostrar muitas barrinhas chegando a 1, mas
+# nunca 1%. Nesse gráfico, especial, com o valor 13 chegamos a 1% de variancia.
+# Faz sentido? Nenhum. Olhando o gráfico com maior cuidado, podemos ver que há
+# três saltos de importancia, sendo eles:
 #  - salto 1: componente 2: Nesse salto os componenets 1 e 2 distoam dos demais
-#  - salto 2: componente 5: Nesse salto, o componente 6 mostra já um novo comportamento
-#  - salto 3: componente 10: nesse salto, o componente 11 mostra novo comportamento.
-# Mas aqui o comportamento é: entre os componentes eles variam a ponto de serem próximos.
-# Onde essa proximidade é interrompida é um salto. 
-# Mas dó pra nao ser empírico e usar métodos formais e matemáticos? Sim, e existem para
-# justamente isso. Mas a estatistica é uma ciência que é fundamentada em um palavra chamada
-# pressupostos. Logo sem os pressupostos, os métodos, digamos formais, não se apresentam.
-# Exemplo de método formal: 
-#    Análise paralela: no R via pacotes fa:parallel ou psych (suspeito esse! :-D). 
-#      Ele considera um componente se estiver no percentil 95 (os saltos já dizem isso)
-#    Critério de Kaiser: somente em matrizes de correlaçào (dados padronizados com média 
-#      0 e variância 1).
-# Entre outros que...se você olhar no plot responde bem mais rápido!
-# E se eu precisar automatizar isso, muito simples, use métodos automáticos para isso que
-# passaram por métodos formais. 
-# E o mais importante, uma vez que rodei o gráfico com 1:30 e 1:20, é fácil colocar no
-# plot 1:10 e pronto! Só dificulta para quem vai ver no futuro. Mas penso que a tese
-# está bem explicada nesse comentário.
-# E para nao restar dúvidas, vamos fixar esse limite:
+#  - salto 2: componente 5: Nesse salto, o componente 6 mostra já um novo
+#    comportamento
+#  - salto 3: componente 10: nesse salto, o componente 11 mostra novo
+#    comportamento.
+# Mas aqui o comportamento é: entre os componentes eles variam a ponto de serem
+# próximos. Onde essa proximidade é interrompida é um salto. Mas dó pra nao ser
+# empírico e usar métodos formais e matemáticos? Sim, e existem para justamente
+# isso. Mas a estatistica é uma ciência que é fundamentada em um palavra chamada
+# pressupostos. Logo sem os pressupostos, os métodos, digamos formais, não se
+# apresentam. Exemplo de método formal:
+#    Análise paralela: no R via pacotes fa:parallel ou psych (suspeito esse!
+#      :-D). Ele considera um componente se estiver no percentil 95 (os saltos
+#      já dizem isso)
+#    Critério de Kaiser: somente em matrizes de correlaçào (dados padronizados
+#      com média 0 e variância 1).
+# Entre outros que...se você olhar no plot responde bem mais rápido! E se eu
+# precisar automatizar isso, muito simples, use métodos automáticos para isso
+# que passaram por métodos formais. E o mais importante, uma vez que rodei o
+# gráfico com 1:30 e 1:20, é fácil colocar no plot 1:10 e pronto! Só dificulta
+# para quem vai ver no futuro. Mas penso que a tese está bem explicada nesse
+# comentário. E para nao restar dúvidas, vamos fixar esse limite:
 componente_maximo_pca <- 10
 
-ggplot(data.frame(pc = factor(1:componente_maximo_pca), v = variancia[1:componente_maximo_pca]), aes(pc, v)) +
+ggplot(
+  data.frame(
+    pc = factor(1:componente_maximo_pca),
+    v = variancia[1:componente_maximo_pca]
+  ),
+  aes(pc, v)
+) +
   geom_col(fill = BIOAIQ_PURPLE, width = 0.7) +
-  geom_text(aes(label = paste0(format(round(v, 1), decimal.mark = ","), "%")), vjust = -0.5, color=BIOAIQ_GREEN) +
+  geom_text(
+    aes(label = paste0(format(round(v, 1), decimal.mark = ","), "%")),
+    vjust = -0.5,
+    color = BIOAIQ_GREEN
+  ) +
   scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
   labs(x = "Componente principal", y = "Variância explicada (%)") +
   theme_bioaiq()
@@ -432,67 +705,78 @@ A @fig-pca-genes mostra os genes que mais influenciam cada um dos dez primeiros 
 #| label: fig-pca-genes
 #| echo: false
 #| message: false
-#| fig-cap: "Peso (loading) dos genes nos dez primeiros componentes. O ponto marca os cinco genes de maior peso em cada componente."
+#| fig-cap: >
+#|   Peso (loading) dos genes nos dez primeiros componentes. O ponto marca os
+#|   cinco genes de maior peso em cada componente.
 #| fig-width: 9
 #| fig-height: 12
 
-# Temos uma PCA, sabemos quais os componentes estão contribuindo mais com a variabilidade
-# Mas, em termos biológicos, e em especial por estarmos no PPG Bioquímica da UFRGS, 
-# queremos saber quais genes de nossa amostra mais contribuem com os componentes da PCA, 
-# porque a partir dos genes podemos traçar todos os caminhos seguintes que nos levarão
-# processos metabólicos e, em um viés DOHaD, os impactos no desenvolvimento.
+# Temos uma PCA, sabemos quais os componentes estão contribuindo mais com a
+# variabilidade Mas, em termos biológicos, e em especial por estarmos no PPG
+# Bioquímica da UFRGS, queremos saber quais genes de nossa amostra mais
+# contribuem com os componentes da PCA, porque a partir dos genes podemos traçar
+# todos os caminhos seguintes que nos levarão processos metabólicos e, em um
+# viés DOHaD, os impactos no desenvolvimento.
 
-# pca vem de prcomp, logo o atributo rotation será uma matriz de "loadings" (autovetores)
-# onde:
+# pca vem de prcomp, logo o atributo rotation será uma matriz de "loadings"
+# (autovetores) onde:
 #    linha --> variável original
 #    coluna --> componente da PCA
 #    valor --> o quanto cada variável contribui com aquele componente
 pesos <- pca$rotation[, 1:componente_maximo_pca]
 
-# Aqui chegamos em um ponto de limiar que um valor arbitrário pode definir toda uma estratégia
-# E a nuance do "arbitrário" é pesquisador dependente. Escolhemos 5 genes que mais contribuem
-# com cada componente. Poderiamos ter escolho 7, 10, ou 50. o GSEA (Enriquecimento funcional)
-# usa 50 genes no top ranked e esse valor é 50 abritrário para o GSEA. Quando a biologia
-# encontra a matemática, a formalidade estrita da matemática impera sobre a modalidade casual
-# da biologia. Para a biologia, tanto faz ser 1, 0, 183938. Mas a matémática precisa de dados
-# mais precisos. Mas, além, precisamente a estatisitca precisa, pois vários pressupostos e
-# testes estatisticos não estáo preparados para a casualidade da estatistica.
-# E aqui uma nota minha (Lincolm Aguiar), a matemática é só uma linguagem, limitada, de como
-# descrevemos a formoa como vemos o universo. E como linguagem limitada, no final é sempre 
-# sobre uma soma ou subtraçao e só. Divagações a parte, vamos usar nossa licença poetica de
-# pesquisadores em biosciencias para fixar em 5 o número de genes de interesse de nossa
-# validação. Poderiamos fixar 0, 19, 281733, mas queremos 5, ou ano que vem podemos querer 7,
-# temos licença poética para isso resguardados pela dúvida inerente da estatistica, 
-# fundamentada na limitação reducionista da matemática.
+# Aqui chegamos em um ponto de limiar que um valor arbitrário pode definir toda
+# uma estratégia E a nuance do "arbitrário" é pesquisador dependente. Escolhemos
+# 5 genes que mais contribuem com cada componente. Poderiamos ter escolho 7, 10,
+# ou 50. o GSEA (Enriquecimento funcional) usa 50 genes no top ranked e esse
+# valor é 50 abritrário para o GSEA. Quando a biologia encontra a matemática, a
+# formalidade estrita da matemática impera sobre a modalidade casual da
+# biologia. Para a biologia, tanto faz ser 1, 0, 183938. Mas a matémática
+# precisa de dados mais precisos. Mas, além, precisamente a estatisitca precisa,
+# pois vários pressupostos e testes estatisticos não estáo preparados para a
+# casualidade da estatistica. E aqui uma nota minha (Lincolm Aguiar), a
+# matemática é só uma linguagem, limitada, de como descrevemos a formoa como
+# vemos o universo. E como linguagem limitada, no final é sempre sobre uma soma
+# ou subtraçao e só. Divagações a parte, vamos usar nossa licença poetica de
+# pesquisadores em biosciencias para fixar em 5 o número de genes de interesse
+# de nossa validação. Poderiamos fixar 0, 19, 281733, mas queremos 5, ou ano que
+# vem podemos querer 7, temos licença poética para isso resguardados pela dúvida
+# inerente da estatistica, fundamentada na limitação reducionista da matemática.
 # Cinco genes de maior peso (positivo ou negativo) em cada componente.
-top_por_pc <- apply(abs(pesos), 2, function(p) rownames(pesos)[order(p, decreasing = TRUE)[1:5]])
+top_por_pc <- apply(
+  abs(pesos),
+  2,
+  function(p) rownames(pesos)[order(p, decreasing = TRUE)[1:5]]
+)
 genes_top <- unique(as.vector(top_por_pc))
 
 # Marcadores de tecido, usados também nos escores do gráfico fig-pca-fatores.
-# Todos estão entre os 20 genes de maior peso do PC1 (decídua) ou do PC2 (saco vitelino).
+# Todos estão entre os 20 genes de maior peso do PC1 (decídua) ou do PC2 (saco
+# vitelino).
 marcadores <- list(
   "Decídua" = c(
     Prl8a2 = "ENSMUSG00000018259",
     Dcn    = "ENSMUSG00000019929",
     Des    = "ENSMUSG00000026208",
     A2m    = "ENSMUSG00000030111",
-    Htra3  = "ENSMUSG00000029096"),
+    Htra3  = "ENSMUSG00000029096"
+  ),
   "Saco vitelino" = c(
     Afp    = "ENSMUSG00000054932",
     Apoa4  = "ENSMUSG00000032080",
     Ttr    = "ENSMUSG00000061808",
     Cubn   = "ENSMUSG00000026726",
-    Amn    = "ENSMUSG00000021278")
+    Amn    = "ENSMUSG00000021278"
+  )
 )
 
 # O gráfico mostra os marcadores e os demais genes de maior peso
 genes_grafico <- unique(c(unlist(marcadores, use.names = FALSE), genes_top))
 
-# Recapilando...
-# Estamos lidando com a PCA, queremos aferir a qualidade dos componenbtes dela
-# Temos os componentes principais
-# Cada componente principal tem uma lista dos genes e como eles contribuem com a variancia
-# A PCA foi gerada a partir do counts (que é uma matriz em que cada linha é uma anotação
+# Recapilando... Estamos lidando com a PCA, queremos aferir a qualidade dos
+# componenbtes dela Temos os componentes principais Cada componente principal
+# tem uma lista dos genes e como eles contribuem com a variancia A PCA foi
+# gerada a partir do counts (que é uma matriz em que cada linha é uma anotação
 #   de um gene por cada amostra lida): counts[1, ]
 #   Exemplo:
 #                        N1_12 N2_4   N3_16 N4_1 N5_11 ...R8_3  R9_12
@@ -503,31 +787,57 @@ genes_grafico <- unique(c(unlist(marcadores, use.names = FALSE), genes_top))
 #   MUS = camundongo (Mus musculus)
 #   G = gene, T de Transcript (no arquivo TPM ENSMUST00000000001)
 #   00000000001 número do gene
+# No chunk validate-geo, na penultima linha usamos o gente ENSMUST00000091190 do
+# arquivo TPM, e como é uma origem de transcrito, o nome do gene no arquivo tem
+# T e nao G.
 
 # Nome do gene a partir do ID do Ensembl; sem nome conhecido, mantemos o ID
-nomes <- AnnotationDbi::mapIds(org.Mm.eg.db::org.Mm.eg.db, keys = genes_grafico, column = "SYMBOL", keytype = "ENSEMBL")
+nomes <- AnnotationDbi::mapIds(
+  org.Mm.eg.db::org.Mm.eg.db,
+  keys = genes_grafico,
+  column = "SYMBOL",
+  keytype = "ENSEMBL"
+)
 nomes <- make.unique(ifelse(is.na(nomes), genes_grafico, nomes))
 
 pesos_df <- data.frame(
   # No topo, os marcadores; depois, os demais genes na ordem dos componentes
   gene  = factor(rep(nomes, times = ncol(pesos)), levels = rev(nomes)),
-  pc    = factor(rep(colnames(pesos), each = length(genes_grafico)), levels = colnames(pesos)),
+  pc    = factor(
+    rep(colnames(pesos), each = length(genes_grafico)),
+    levels = colnames(pesos)
+  ),
   peso  = as.vector(pesos[genes_grafico, ]),
-  top   = as.vector(sapply(colnames(pesos), function(p) genes_grafico %in% top_por_pc[, p]))
+  top   = as.vector(
+    sapply(colnames(pesos), function(p) genes_grafico %in% top_por_pc[, p])
+  )
 )
 
-# Usaremos um heatmap para vrificamos como cada gene (top 5, e somos preciso nisso!) 
-# contribui com os componentes da PCA
-# Assim, cada linha é um fator, e cada coluna, um componente. Quanto mais escuro o roxo, 
-# mais o fator explica do componente.
+# Usaremos um heatmap para vrificamos como cada gene (top 5, e somos preciso
+# nisso!) contribui com os componentes da PCA Assim, cada linha é um fator, e
+# cada coluna, um componente. Quanto mais escuro o roxo, mais o fator explica do
+# componente.
 ggplot(pesos_df, aes(pc, gene, fill = peso)) +
   geom_tile(colour = "white", linewidth = 0.6) +
-  geom_point(data = subset(pesos_df, top), size = 1.8, show.legend = FALSE,  color = BIOAIQ_GREEN) +
-  scale_fill_gradient2(low = BIOAIQ_ORANGE, mid = "grey95", high = BIOAIQ_PURPLE, midpoint = 0,
-                       limits = c(-1, 1) * max(abs(pesos_df$peso))) +
+  geom_point(
+    data = subset(pesos_df, top),
+    size = 1.8,
+    show.legend = FALSE,
+    color = BIOAIQ_GREEN
+  ) +
+  scale_fill_gradient2(
+    low = BIOAIQ_ORANGE,
+    mid = "grey95",
+    high = BIOAIQ_PURPLE,
+    midpoint = 0,
+    limits = c(-1, 1) * max(abs(pesos_df$peso))
+  ) +
   labs(x = "Componente principal", y = "Gene", fill = "Peso") +
   theme_bioaiq() +
-  theme(panel.grid.major = element_blank(), axis.text.y = element_text(face = "italic"))
+  theme(
+    panel.grid.major = element_blank(),
+    axis.text.y = element_text(face = "italic")
+  )
 ```
 
 #### O que explica cada componente
@@ -537,7 +847,9 @@ Para interpretar os componentes, medimos quanto da variação de cada um é expl
 ```{r}
 #| label: fig-pca-fatores
 #| echo: false
-#| fig-cap: "Quanto cada fator explica de cada componente (R2 ajustado, em porcentagem). Quanto mais escuro, maior a parcela explicada."
+#| fig-cap: >
+#|   Quanto cada fator explica de cada componente (R2 ajustado, em porcentagem).
+#|   Quanto mais escuro, maior a parcela explicada.
 #| fig-width: 9
 #| fig-height: 5
 
@@ -553,24 +865,53 @@ fatores_pca <- list(
   "Escore de saco vitelino"   = escore(marcadores[["Saco vitelino"]])
 )
 
+# Precisamos de ajusar o R^2 porque em precisamos homogenizar as diferentes
+# categorias que haverão em nosso resultado, sendo um n ninhada não tão
+# expressivo. Isso poderia fazer com que categorias mais frequentes possam
+# explicar o componente da PCA, para isso usamos o R^2 para evitar que um
+# componente da PCA seja explicado pelo modo força bruta.
 r2_ajustado <- function(pc, fator) max(0, summary(lm(pc ~ fator))$adj.r.squared)
-tabela_pca <- sapply(1:4, function(i) {
+
+# E vamos ser modestos, apenas nos 4 primeiros componentes da PCA, já os
+# comparamos e é nesse grupo que está a maioria das informações biologicamente
+# relevantes.
+
+pca_filter <- 1:4
+tabela_pca <- sapply(pca_filter, function(i) {
   sapply(fatores_pca, function(f) 100 * r2_ajustado(pca$x[, i], f))
 })
 
 fatores_df <- data.frame(
-  fator = factor(rep(names(fatores_pca), times = 4), levels = rev(names(fatores_pca))),
-  pc    = factor(rep(rotulo_pc(1:4), each = length(fatores_pca)), levels = rotulo_pc(1:4)),
+  fator = factor(
+    rep(names(fatores_pca), times = 4),
+    levels = rev(names(fatores_pca))
+  ),
+  pc    = factor(
+    rep(rotulo_pc(pca_filter), each = length(fatores_pca)),
+    levels = rotulo_pc(pca_filter)
+  ),
   r2    = as.vector(tabela_pca)
 )
 
 ggplot(fatores_df, aes(pc, fator, fill = r2)) +
   geom_tile(colour = "white", linewidth = 1) +
   # Texto branco nas células escuras, para manter a leitura
-  geom_text(aes(label = paste0(round(r2), "%"), colour = r2 > 50), size = 5, show.legend = FALSE) +
+  geom_text(
+    aes(label = paste0(round(r2), "%"), colour = r2 > 50),
+    size = 5,
+    show.legend = FALSE
+  ) +
   scale_colour_manual(values = c("TRUE" = "white", "FALSE" = "black")) +
-  scale_fill_gradient(low = "grey95", high = BIOAIQ_PURPLE, limits = c(0, 100)) +
-  labs(x = "Componente (variância explicada)", y = NULL, fill = "Explicado (%)") +
+  scale_fill_gradient(
+    low = "grey95",
+    high = BIOAIQ_PURPLE,
+    limits = c(0, 100)
+  ) +
+  labs(
+    x = "Componente (variância explicada)",
+    y = NULL,
+    fill = "Explicado (%)"
+  ) +
   theme_bioaiq() +
   theme(panel.grid.major = element_blank())
 ```
@@ -587,10 +928,10 @@ ggplot(fatores_df, aes(pc, fator, fill = r2)) +
 
 **Amostras discrepantes.** Nenhuma amostra foi excluída. `R7_1`, `R8_2` e `N3_16` se afastam por uma razão plausível, a menor quantidade de decídua, e têm profundidade e número de genes detectados semelhantes aos das demais (@tbl-amostras). As três são fêmeas, então a composição do tecido deve ser considerada na análise diferencial, principalmente no contraste entre fêmeas. A diferença das ninhadas `N1` e `N2` no PC3 também merece atenção.
 
-### Expressão diferencial: estresse vs. controle
+### Expressão diferencial: machos vs. fêmeas no estresse
 
 ```{r}
-#| label: deg
+#| label: deg-sexo
 #| echo: false
 #| message: false
 #| warning: false
@@ -604,8 +945,503 @@ lfc_minimo <- 1
 meta_deg <- data.frame(meta, stringsAsFactors = TRUE)
 meta_deg$tratamento    <- factor(meta$tratamento, levels = c("Ctrl", "Stress"))
 meta_deg$decidua       <- as.vector(scale(escore(marcadores[["Decídua"]])))
-meta_deg$saco_vitelino <- as.vector(scale(escore(marcadores[["Saco vitelino"]])))
+meta_deg$saco_vitelino <- as.vector(
+  scale(escore(marcadores[["Saco vitelino"]]))
+)
 contagens_deg <- as.matrix(counts[manter, ])
+
+# Sem de-para aqui porque no dado já está o código Ensembl, logo só fazer
+# match pela keytype.
+nomes_deg <- AnnotationDbi::mapIds(
+  org.Mm.eg.db::org.Mm.eg.db,
+  keys = rownames(contagens_deg),
+  column = "SYMBOL",
+  keytype = "ENSEMBL"
+)
+
+# Formatação dos números no texto e nas tabelas O R é multiparadigma, mas falta
+# um conceito chamado Domain Driven Development, ou mesmo Single Responsability
+# Principal, ou até mesmo Do Not Repeat Yourself., mas são conceitos expressivos
+# em Engenharia de Softare que podem ser demais para uma linguagem de 4GL (4º
+# Generation Language):
+#  [ 00 11 ](1GL) --> [MOV, PUK](2GL) -->[main(int a)](3GL)---->[sapply(x, `[`, 2)](4GL)
+#       binário         machine code     compiler/interpreter    api/framework
+milhar <- function(x) format(x, big.mark = ".", decimal.mark = ",", trim = TRUE)
+cientifico <- function(x) {
+  formatC(x, format = "e", digits = 1, decimal.mark = ",")
+}
+decimal <- function(x, n) {
+  formatC(x, format = "f", digits = n, decimal.mark = ",", big.mark = ".")
+}
+quantos <- function(n) {
+  if (n == 0) "nenhum gene" else paste(n, if (n == 1) "gene" else "genes")
+}
+
+# Metadados organizados, com as amostras do contraste principal identificadas
+dir.create("resultados", showWarnings = FALSE)
+write.csv(
+  data.frame(
+    amostra = rownames(meta_deg),
+    meta_deg,
+    contraste_principal = meta_deg$tratamento == "Stress"
+  ),
+  "resultados/metadados.csv",
+  row.names = FALSE
+)
+
+# Somente o grupo estresse: 6 ninhadas, cada uma com uma fêmea e um macho
+no_estresse    <- meta_deg$tratamento == "Stress"
+contagens_sexo <- contagens_deg[, no_estresse]
+meta_sexo      <- droplevels(meta_deg[no_estresse, ])
+meta_sexo$ninhada <- factor(meta_sexo$ninhada)
+meta_sexo$sexo    <- factor(meta_sexo$sexo, levels = c("Female", "Male"))
+stopifnot(
+  "Ninhada sem o par fêmea e macho" = all(
+    table(meta_sexo$ninhada, meta_sexo$sexo) == 1
+  )
+)
+
+modelos_sexo <- list(
+  "Pareado"            = ~ ninhada + sexo,
+  "Pareado com ajuste" = ~ ninhada + decidua + saco_vitelino + sexo
+)
+ajustar_sexo <- function(formula, amostras = rep(TRUE, ncol(contagens_sexo))) {
+  dados <- DESeq2::DESeqDataSetFromMatrix(
+    contagens_sexo[, amostras], droplevels(meta_sexo[amostras, ]), formula
+  )
+  ajuste <- DESeq2::DESeq(dados, quiet = TRUE)
+  r <- DESeq2::results(
+    ajuste,
+    contrast = c("sexo", "Male", "Female"),
+    alpha = fdr
+  )
+  data.frame(
+    id = rownames(r),
+    baseMean = r$baseMean,
+    log2FC = r$log2FoldChange,
+    p = r$pvalue,
+    fdr = r$padj
+  )
+}
+# FDR ausente: gene descartado pelo DESeq2 (baixa expressão ou valor extremo)
+marcar_deg <- function(x) {
+  x$sig_fdr <- !is.na(x$fdr) & x$fdr < fdr
+  x$sig     <- x$sig_fdr & abs(x$log2FC) >= lfc_minimo
+  x
+}
+
+deg_mf <- do.call(rbind, lapply(names(modelos_sexo), function(m) {
+  data.frame(modelo = m, marcar_deg(ajustar_sexo(modelos_sexo[[m]])))
+}))
+deg_mf$modelo <- factor(deg_mf$modelo, levels = names(modelos_sexo))
+deg_mf$gene   <- ifelse(
+  is.na(nomes_deg[deg_mf$id]),
+  deg_mf$id,
+  nomes_deg[deg_mf$id]
+)
+
+# Cromossomo de cada gene, para separar os genes do X dos autossômicos
+cromossomo <- suppressMessages(
+  AnnotationDbi::mapIds(
+    org.Mm.eg.db::org.Mm.eg.db,
+    keys = rownames(counts),
+    column = "CHR",
+    keytype = "ENSEMBL"
+  )
+)
+deg_mf$cromossomo <- cromossomo[deg_mf$id]
+
+mf_par <- subset(deg_mf, modelo == "Pareado")
+mf_aj  <- subset(deg_mf, modelo == "Pareado com ajuste")
+stopifnot(identical(mf_par$id, mf_aj$id))
+# Genes significativos nos dois modelos e na mesma direção
+mesma_direcao <- sign(mf_par$log2FC) == sign(mf_aj$log2FC)
+deg_dois <- which(mf_par$sig & mf_aj$sig & mesma_direcao)
+fdr_dois <- which(mf_par$sig_fdr & mf_aj$sig_fdr & mesma_direcao)
+fdr_dois <- fdr_dois[order(mf_par$fdr[fdr_dois])]
+
+# Nomes em itálico, separados por vírgula
+italico <- function(x) paste0("*", x, "*", collapse = ", ")
+```
+
+```{r}
+#| label: tbl-deg-sexo
+#| echo: false
+#| tbl-cap: >
+#|   Machos vs. fêmeas no grupo estresse: genes testados e significativos. DEG:
+#|   FDR < 5% e |log2FC| ≥ 1. UP / DOWN: mais / menos expressos nos machos.
+
+# auto explicativo, mas se precisar:
+# help(kable, package="knitr")
+knitr::kable(
+  do.call(rbind, lapply(levels(deg_mf$modelo), function(m) {
+    x <- subset(deg_mf, modelo == m)
+    data.frame(
+      m,
+      milhar(sum(!is.na(x$p))),
+      milhar(sum(!is.na(x$fdr))),
+      sum(x$sig_fdr),
+      sum(x$sig),
+      paste(sum(x$sig & x$log2FC > 0), "/", sum(x$sig & x$log2FC < 0))
+    )
+  })),
+  col.names = c(
+    "Modelo", "Testados", "Com FDR calculado", "FDR < 5%", "DEGs", "UP / DOWN"
+  ),
+  row.names = FALSE, align = "lrrrrr"
+)
+```
+
+No modelo pareado, `r sum(mf_par$sig)` genes são DEGs entre machos e fêmeas do grupo estresse, quase todos mais expressos nos machos (@tbl-deg-sexo). Com o ajuste pela composição do tecido, restam `r sum(mf_aj$sig)`, e `r if (length(deg_dois) == 0) "nenhum gene é DEG" else paste(quantos(length(deg_dois)), "DEG")` nos dois modelos. Por isso, esta lista não deve ser lida como um efeito do sexo sobre a placenta sem os cuidados descritos abaixo.
+
+```{r}
+#| label: fig-volcano-sexo
+#| echo: false
+#| warning: false
+#| fig-cap: >
+#|   Volcano plot de machos vs. fêmeas no grupo estresse, sem e com ajuste pela
+#|   composição do tecido. Os nomes indicam os 10 DEGs de menor p-valor em cada
+#|   modelo. Linhas tracejadas: |log2FC| = 1.
+#| fig-width: 9
+#| fig-height: 5.5
+
+classes_mf <- c(
+  "UP nos machos", "DOWN nos machos", "FDR < 5%, efeito menor",
+  "Não significativo"
+)
+volcano_mf <- subset(deg_mf, !is.na(p))
+volcano_mf$classe <- factor(
+  ifelse(
+    volcano_mf$sig,
+    ifelse(volcano_mf$log2FC > 0, classes_mf[1], classes_mf[2]),
+    ifelse(volcano_mf$sig_fdr, classes_mf[3], classes_mf[4])
+  ),
+  levels = classes_mf
+)
+nomeados <- do.call(
+  rbind,
+  lapply(
+    split(subset(volcano_mf, sig), ~ modelo),
+    function(x) head(x[order(x$p), ], 10)
+  )
+)
+
+ggplot(
+  volcano_mf[order(volcano_mf$sig_fdr), ],
+  aes(log2FC, -log10(p), colour = classe)
+) +
+  geom_vline(
+    xintercept = c(-1, 1) * lfc_minimo,
+    linetype = "dashed",
+    colour = "grey50"
+  ) +
+  geom_point(aes(size = sig_fdr, alpha = sig_fdr)) +
+  ggrepel::geom_text_repel(
+    data = nomeados,
+    aes(label = gene),
+    colour = "black",
+    size = 3.4,
+    fontface = "italic",
+    seed = seed_dohad,
+    max.overlaps = Inf,
+    box.padding = 0.3,
+    min.segment.length = 0,
+    segment.colour = "grey40",
+    segment.size = 0.3,
+    direction = "y",
+    nudge_x = ifelse(nomeados$log2FC > 0, 6, -6),
+    hjust = ifelse(nomeados$log2FC > 0, 0, 1)
+  ) +
+  facet_wrap(~ modelo) +
+  scale_colour_manual(
+    values = setNames(
+      c(BIOAIQ_PURPLE, BIOAIQ_ORANGE, BIOAIQ_BLUE, "grey75"),
+      classes_mf
+    )
+  ) +
+  scale_size_manual(values = c("TRUE" = 1.8, "FALSE" = 0.6), guide = "none") +
+  scale_alpha_manual(values = c("TRUE" = 1, "FALSE" = 0.4), guide = "none") +
+  guides(colour = guide_legend(override.aes = list(size = 3, alpha = 1))) +
+  labs(x = "log2 fold change (macho / fêmea)", y = "-log10(p)", colour = NULL) +
+  theme_bioaiq(legend_position = "bottom")
+```
+
+#### Listas UP e DOWN no contraste entre os sexos
+
+```{r}
+#| label: tbl-deg-sexo-lista
+#| echo: false
+#| tbl-cap: >
+#|   Todos os DEGs de machos vs. fêmeas no grupo estresse. UP: mais expresso nos
+#|   machos. DOWN: menos expresso.
+
+lista_mf <- subset(deg_mf, sig)
+lista_mf$direcao <- ifelse(lista_mf$log2FC > 0, "UP", "DOWN")
+lista_mf <- lista_mf[
+  order(lista_mf$modelo, -sign(lista_mf$log2FC), lista_mf$fdr),
+]
+knitr::kable(
+  with(
+    lista_mf,
+    data.frame(
+      modelo,
+      direcao,
+      paste0("*", gene, "*"),
+      ifelse(is.na(cromossomo), "–", cromossomo),
+      decimal(baseMean, 1),
+      decimal(log2FC, 2),
+      cientifico(p),
+      cientifico(fdr)
+    )
+  ),
+  col.names = c(
+    "Modelo", "Lista", "Gene", "Cromossomo", "baseMean", "log2FC", "p-valor",
+    "padj"
+  ),
+  row.names = FALSE,
+  align = "llllrrrr"
+)
+
+# Tabela completa do DESeq2 (todos os genes), um CSV por modelo.
+# O workflow copia a pasta resultados/ para o site.
+colunas <- c(
+  id = "ensembl",
+  gene = "gene",
+  baseMean = "baseMean",
+  log2FC = "log2FC",
+  p = "pvalue",
+  fdr = "padj"
+)
+csv_mf <- c(
+  "Pareado" = "resultados/deg_machos_vs_femeas_estresse_pareado.csv",
+  "Pareado com ajuste" =
+    "resultados/deg_machos_vs_femeas_estresse_pareado_com_ajuste.csv"
+)
+for (m in names(csv_mf)) {
+  x <- subset(deg_mf, modelo == m)
+  saida <- setNames(x[, names(colunas)], colunas)
+  saida$cromossomo <- x$cromossomo
+  saida$lista <- ifelse(!x$sig, "", ifelse(x$log2FC > 0, "UP", "DOWN"))
+  write.csv(
+    saida[order(saida$pvalue), ],
+    csv_mf[[m]],
+    row.names = FALSE,
+    na = ""
+  )
+}
+```
+
+A tabela completa, com todos os genes testados, está disponível em CSV: `r paste0("[", tolower(names(csv_mf)), "](", csv_mf, ")", collapse = "; ")`. Os [metadados organizados](resultados/metadados.csv) trazem sexo, tratamento, ninhada e escores de cada amostra.
+
+#### Heatmap dos DEGs entre os sexos
+
+```{r}
+#| label: fig-heatmap-sexo
+#| echo: false
+#| fig-cap: >
+#|   Expressão dos DEGs do modelo pareado nas amostras do grupo estresse (VST,
+#|   padronizada por gene). As ninhadas estão na mesma ordem nos dois painéis.
+#| fig-width: 9
+#| fig-height: 11
+
+ids_mf <- mf_par$id[mf_par$sig]
+z_mf <- t(scale(t(vst_exp[ids_mf, no_estresse])))
+nome_mf <- setNames(mf_par$gene, mf_par$id)[ids_mf]
+# Genes com perfil parecido ficam próximos
+ordem_mf <- hclust(dist(z_mf))$order
+heatmap_mf <- data.frame(
+  gene    = factor(
+    rep(nome_mf, times = ncol(z_mf)),
+    levels = nome_mf[ordem_mf]
+  ),
+  ninhada = rep(meta_sexo$ninhada, each = length(ids_mf)),
+  sexo    = rep(
+    ifelse(meta_sexo$sexo == "Female", "Fêmeas", "Machos"),
+    each = length(ids_mf)
+  ),
+  z       = as.vector(z_mf)
+)
+ggplot(heatmap_mf, aes(ninhada, gene, fill = z)) +
+  geom_tile(colour = "white", linewidth = 0.5) +
+  facet_grid(~ sexo) +
+  scale_fill_gradient2(
+    low = BIOAIQ_ORANGE,
+    mid = "grey95",
+    high = BIOAIQ_PURPLE,
+    midpoint = 0
+  ) +
+  labs(x = "Ninhada", y = NULL, fill = "Expressão\n(z-score)") +
+  theme_bioaiq() +
+  theme(
+    panel.grid.major = element_blank(),
+    axis.text.y = element_text(face = "italic", size = 9)
+  )
+```
+
+Na @fig-heatmap-sexo, a diferença não é a mesma em todas as ninhadas. O contraste mais forte vem das fêmeas de `R7` e `R8`, com expressão muito baixa na maior parte dos genes, enquanto as demais fêmeas se parecem mais com os machos.
+
+#### O que pode explicar a diferença entre os sexos
+
+```{r}
+#| label: fig-decidua-pares
+#| echo: false
+#| fig-cap: >
+#|   Escore de decídua dos irmãos de cada ninhada do grupo estresse. Cada linha
+#|   une a fêmea e o macho da mesma ninhada.
+#| fig-width: 7
+#| fig-height: 4.5
+
+pares_mf <- data.frame(
+  ninhada = meta_sexo$ninhada,
+  decidua = meta_sexo$decidua,
+  sexo = factor(
+    ifelse(meta_sexo$sexo == "Female", "Fêmea", "Macho"),
+    levels = c("Fêmea", "Macho")
+  )
+)
+pares_mf$destaque <- pares_mf$ninhada %in% c("R7", "R8")
+# Diferença macho - fêmea do escore em cada ninhada
+dif_decidua <- with(
+  pares_mf,
+  tapply(decidua[sexo == "Macho"], ninhada[sexo == "Macho"], sum) -
+    tapply(decidua[sexo == "Fêmea"], ninhada[sexo == "Fêmea"], sum)
+)
+
+# Os DEGs acompanham a decídua? Medimos só nas 12 amostras controle, que não
+# entraram no contraste
+expr_ctrl <- edgeR::cpm(contagens_deg, log = TRUE)[, !no_estresse]
+rho_ctrl <- apply(
+  expr_ctrl,
+  1,
+  function(v) cor(v, meta_deg$decidua[!no_estresse], method = "spearman")
+)
+pct_decidua <- function(ids) round(100 * mean(rho_ctrl[ids] > 0.5))
+
+# Mesmo modelo pareado, sem as duas ninhadas com fêmeas de pouca decídua
+sem_r7r8 <- marcar_deg(
+  ajustar_sexo(modelos_sexo[["Pareado"]], !meta_sexo$ninhada %in% c("R7", "R8"))
+)
+
+ggplot(pares_mf, aes(sexo, decidua, group = ninhada, colour = destaque)) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 3) +
+  ggrepel::geom_text_repel(
+    data = subset(pares_mf, sexo == "Macho"),
+    aes(label = ninhada),
+    size = 3.8,
+    nudge_x = 0.12,
+    direction = "y",
+    hjust = 0,
+    seed = seed_dohad,
+    show.legend = FALSE
+  ) +
+  scale_colour_manual(
+    values = c("TRUE" = BIOAIQ_ORANGE, "FALSE" = BIOAIQ_PURPLE),
+    guide = "none"
+  ) +
+  labs(x = NULL, y = "Escore de decídua (z-score)") +
+  theme_bioaiq()
+```
+
+- **Os sexos diferem na quantidade de decídua amostrada.** Em `r sum(dif_decidua > 0)` das 6 ninhadas, o macho tem escore de decídua maior do que a irmã, e a diferença é muito grande em `R7` e `R8` (@fig-decidua-pares). A decídua é tecido materno, então a explicação mais provável é a dissecção, e não o sexo do feto. Os dados não permitem confirmar isso.
+- **Os DEGs acompanham a decídua.** Nas 12 amostras controle, que não entraram neste contraste, `r pct_decidua(ids_mf)`% dos DEGs têm correlação maior que 0,5 com o escore de decídua, contra `r pct_decidua(rownames(contagens_deg))`% de todos os genes testados. Sem as ninhadas `R7` e `R8`, os DEGs caem de `r sum(mf_par$sig)` para `r sum(sem_r7r8$sig)`. Parte dessa queda se deve ao número menor de amostras. As duas ninhadas continuam na análise principal, porque não excluímos amostras com base na PCA.
+- **As diferenças mais estáveis são pequenas.** Têm FDR \< 5% nos dois modelos, na mesma direção, `r quantos(length(fdr_dois))`: `r italico(mf_par$gene[fdr_dois])`. Nenhum deles chega a \|log2FC\| ≥ 1 nos dois modelos, então não são DEGs pelo nosso critério.
+- **O cromossomo X se comporta como esperado.** *Eif2s3x* e *Kdm5c* são menos expressos nos machos, com log2FC de `r decimal(mf_par$log2FC[mf_par$gene == "Eif2s3x"], 2)` e `r decimal(mf_par$log2FC[mf_par$gene == "Kdm5c"], 2)`. Os dois escapam da inativação do X em camundongos [@berletch2015], ou seja, as fêmeas expressam as duas cópias. Isso indica que o modelo detecta diferenças reais entre os sexos, e que elas podem ficar abaixo do corte de log2FC.
+- **Os genes do cromossomo Y não puderam ser testados.** O arquivo de contagens do GEO tem `r milhar(nrow(counts))` genes e `r if (any(cromossomo %in% "Y")) "poucos" else "nenhum"` do cromossomo Y. Também não inclui o *Xist*. Genes do Y, como *Ddx3y*, aparecem só na tabela de TPM (@fig-ddx3y), que não serve de entrada para o DESeq2. Por isso, os marcadores clássicos de sexo faltam na lista de DEGs por ausência no arquivo, e não por falta de diferença.
+- **O log2FC mais alto não é o mais confiável.** O maior valor absoluto, `r decimal(max(abs(mf_par$log2FC[mf_par$sig])), 1)`, é de `r with(subset(mf_par, sig), paste0("*", gene[which.max(abs(log2FC))], "*"))`, um gene com contagem média de apenas `r with(subset(mf_par, sig), decimal(baseMean[which.max(abs(log2FC))], 0))`, em que a direção da diferença muda entre as ninhadas.
+- **O lote não é conhecido.** Os registros das amostras no GEO informam só o modelo do sequenciador (Illumina NovaSeq 6000), igual para todas. Não há corrida nem lote, então não foi possível avaliar esse efeito.
+
+#### Teste com os sexos trocados dentro da ninhada
+
+Para saber quantos genes o modelo aponta quando o rótulo não corresponde ao sexo, repetimos a análise trocando os rótulos dos dois irmãos em algumas ninhadas. Com 6 pares há 31 trocas distintas, além dos rótulos reais, e usamos todas.
+
+```{r}
+#| label: fig-permutacao-sexo
+#| echo: false
+#| message: false
+#| fig-cap: >
+#|   DEGs com os sexos trocados dentro de parte das ninhadas (cada ponto cinza é
+#|   uma das 31 trocas) e com os rótulos reais (losango).
+#| fig-width: 9
+#| fig-height: 3.6
+
+# O cálculo leva alguns minutos, por isso o resultado fica salvo em um csv. Se a
+# análise mudar (filtro, modelos, FDR ou log2FC), apague o csv e renderize de
+# novo.
+if (!file.exists("includes/permutacao_sexo.csv")) {
+  source("includes/permutacao_sexo.R")
+}
+troca_sexo <- read.csv("includes/permutacao_sexo.csv")
+reais_mf <- data.frame(
+  modelo = names(modelos_sexo),
+  genes = c(sum(mf_par$sig), sum(mf_aj$sig))
+)
+# Trocas com pelo menos tantos genes quanto os rótulos reais
+trocas_acima <- function(m) {
+  x <- troca_sexo$genes[troca_sexo$modelo == m]
+  paste(sum(x >= reais_mf$genes[reais_mf$modelo == m]), "de", length(x))
+}
+maior_troca <- with(
+  subset(troca_sexo, modelo == "Pareado"),
+  list(genes = max(genes), ninhadas = ninhadas_trocadas[which.max(genes)])
+)
+
+pontos_mf <- rbind(
+  data.frame(troca_sexo[, c("modelo", "genes")], tipo = "Sexos trocados"),
+  data.frame(reais_mf, tipo = "Rótulos reais")
+)
+pontos_mf$modelo <- factor(pontos_mf$modelo, levels = rev(names(modelos_sexo)))
+pontos_mf$tipo   <- factor(
+  pontos_mf$tipo,
+  levels = c("Sexos trocados", "Rótulos reais")
+)
+
+ggplot(pontos_mf, aes(genes, modelo, shape = tipo)) +
+  geom_point(
+    data = subset(pontos_mf, tipo == "Sexos trocados"),
+    fill = "grey45",
+    size = 2.5,
+    alpha = 0.6,
+    colour = "white",
+    position = position_jitter(width = 0, height = 0.22, seed = seed_dohad)
+  ) +
+  geom_point(
+    data = subset(pontos_mf, tipo == "Rótulos reais"),
+    aes(fill = modelo),
+    size = 5,
+    colour = "white"
+  ) +
+  scale_x_continuous(
+    transform = scales::pseudo_log_trans(base = 10),
+    breaks = c(0, 1, 3, 10, 30, 100)
+  ) +
+  scale_fill_manual(
+    values = setNames(c(BIOAIQ_PURPLE, BIOAIQ_GREEN), names(modelos_sexo)),
+    guide = "none"
+  ) +
+  scale_shape_manual(values = c("Sexos trocados" = 21, "Rótulos reais" = 23)) +
+  guides(
+    shape = guide_legend(
+      override.aes = list(size = 4, alpha = 1, fill = "grey45")
+    )
+  ) +
+  labs(x = "DEGs (escala log)", y = NULL, shape = NULL) +
+  theme_bioaiq(legend_position = "bottom")
+```
+
+O número de trocas com tantos DEGs quanto os rótulos reais, ou mais, foi de `r trocas_acima("Pareado")` no modelo pareado (@fig-permutacao-sexo). À primeira vista, isso indicaria uma diferença real entre os sexos. Mas a troca que supera os rótulos reais, com `r maior_troca$genes` DEGs, inverte só a ninhada `r maior_troca$ninhadas`, a única em que a fêmea tem mais decídua do que o macho. Ela separa, em todos os pares, o irmão com mais decídua do irmão com menos. Ou seja, o número de DEGs aumenta quando os grupos se alinham melhor com a decídua do que com o sexo.
+
+Com o ajuste, foram `r trocas_acima("Pareado com ajuste")`, e o resultado não se destaca do acaso.
+
+**Conclusão desta etapa.** Os dados mostram diferenças pequenas e coerentes em genes do cromossomo X, mas a maior parte dos DEGs entre machos e fêmeas no estresse pode ser explicada pela quantidade de decídua em cada amostra. Isso não prova que não haja diferença entre os sexos: sexo e decídua estão parcialmente confundidos, e com 6 pares não é possível separá-los com segurança.
+
+### Expressão diferencial: estresse vs. controle (análise complementar)
+
+```{r}
+#| label: deg
+#| echo: false
+#| message: false
+#| warning: false
 
 modelos <- list(
   "Sem ajuste" = ~ tratamento,
@@ -617,11 +1453,24 @@ sexos <- c("Fêmeas" = "Female", "Machos" = "Male")
 deg_sexo <- do.call(rbind, lapply(names(sexos), function(s) {
   do.call(rbind, lapply(names(modelos), function(m) {
     amostras <- meta_deg$sexo == sexos[[s]]
-    ajuste <- DESeq2::DESeq(quiet = TRUE, DESeq2::DESeqDataSetFromMatrix(
-      contagens_deg[, amostras], meta_deg[amostras, ], modelos[[m]]))
-    r <- DESeq2::results(ajuste, contrast = c("tratamento", "Stress", "Ctrl"), alpha = fdr)
-    data.frame(contraste = s, modelo = m, id = rownames(r), baseMean = r$baseMean,
-               log2FC = r$log2FoldChange, p = r$pvalue, fdr = r$padj)
+    dados <- DESeq2::DESeqDataSetFromMatrix(
+      contagens_deg[, amostras], meta_deg[amostras, ], modelos[[m]]
+    )
+    ajuste <- DESeq2::DESeq(dados, quiet = TRUE)
+    r <- DESeq2::results(
+      ajuste,
+      contrast = c("tratamento", "Stress", "Ctrl"),
+      alpha = fdr
+    )
+    data.frame(
+      contraste = s,
+      modelo = m,
+      id = rownames(r),
+      baseMean = r$baseMean,
+      log2FC = r$log2FoldChange,
+      p = r$pvalue,
+      fdr = r$padj
+    )
   }))
 }))
 
@@ -632,18 +1481,31 @@ deg_juntos <- do.call(rbind, lapply(names(modelos), function(m) {
   desenho <- model.matrix(~ 0 + grupo)
   colnames(desenho) <- levels(grupo)
   if (m == "Com ajuste") {
-    desenho <- cbind(desenho, as.matrix(meta_deg[, c("decidua", "saco_vitelino")]))
+    desenho <- cbind(
+      desenho,
+      as.matrix(meta_deg[, c("decidua", "saco_vitelino")])
+    )
   }
   contrastes <- limma::makeContrasts(
-    "Sexos juntos" = (Stress_Female + Stress_Male - Ctrl_Female - Ctrl_Male) / 2,
-    "Interação sexo × estresse" = (Stress_Male - Ctrl_Male) - (Stress_Female - Ctrl_Female),
+    "Sexos juntos" =
+      (Stress_Female + Stress_Male - Ctrl_Female - Ctrl_Male) / 2,
+    "Interação sexo × estresse" =
+      (Stress_Male - Ctrl_Male) - (Stress_Female - Ctrl_Female),
     levels = desenho
   )
   ajuste <- limma::voomLmFit(dge, desenho, block = meta_deg$ninhada)
   ajuste <- limma::eBayes(limma::contrasts.fit(ajuste, contrastes))
   do.call(rbind, lapply(colnames(contrastes), function(ct) {
     r <- limma::topTable(ajuste, coef = ct, number = Inf, sort.by = "none")
-    data.frame(contraste = ct, modelo = m, id = rownames(contagens_deg), baseMean = NA, log2FC = r$logFC, p = r$P.Value, fdr = r$adj.P.Val)
+    data.frame(
+      contraste = ct,
+      modelo = m,
+      id = rownames(contagens_deg),
+      baseMean = NA,
+      log2FC = r$logFC,
+      p = r$P.Value,
+      fdr = r$adj.P.Val
+    )
   }))
 }))
 
@@ -655,12 +1517,15 @@ deg$modelo    <- factor(deg$modelo, levels = names(modelos))
 deg$sig_fdr <- !is.na(deg$fdr) & deg$fdr < fdr
 deg$sig     <- deg$sig_fdr & abs(deg$log2FC) >= lfc_minimo
 
-nomes_deg <- AnnotationDbi::mapIds(org.Mm.eg.db::org.Mm.eg.db, keys = rownames(contagens_deg), column = "SYMBOL", keytype = "ENSEMBL")
 deg$gene <- ifelse(is.na(nomes_deg[deg$id]), deg$id, nomes_deg[deg$id])
 
 # Genes significativos nos dois modelos e na mesma direção
 largo <- merge(
-  subset(deg, modelo == "Sem ajuste" & sig, c(contraste, id, gene, log2FC, fdr)),
+  subset(
+    deg,
+    modelo == "Sem ajuste" & sig,
+    c(contraste, id, gene, log2FC, fdr)
+  ),
   subset(deg, modelo == "Com ajuste" & sig, c(contraste, id, log2FC, fdr)),
   by = c("contraste", "id"), suffixes = c("_sem", "_com")
 )
@@ -668,15 +1533,15 @@ comuns <- subset(largo, sign(log2FC_sem) == sign(log2FC_com))
 comuns <- comuns[order(comuns$contraste, comuns$fdr_com), ]
 n_comuns <- table(comuns$contraste)
 n_sig <- function(ct, m) sum(deg$sig[deg$contraste == ct & deg$modelo == m])
-quantos <- function(n) if (n == 0) "nenhum gene" else paste(n, if (n == 1) "gene" else "genes")
 ```
 
 ```{r}
 #| label: tbl-deg
 #| echo: false
-#| tbl-cap: "Genes testados e significativos em cada contraste e modelo. DEG: FDR < 5% e |log2FC| ≥ 1. UP / DOWN: mais / menos expressos no estresse."
+#| tbl-cap: >
+#|   Genes testados e significativos em cada contraste e modelo. DEG: FDR < 5% e
+#|   |log2FC| ≥ 1. UP / DOWN: mais / menos expressos no estresse.
 
-milhar <- function(x) format(x, big.mark = ".", decimal.mark = ",", trim = TRUE)
 resumo_deg <- do.call(rbind, lapply(levels(deg$contraste), function(ct) {
   do.call(rbind, lapply(levels(deg$modelo), function(m) {
     x <- subset(deg, contraste == ct & modelo == m)
@@ -691,7 +1556,10 @@ resumo_deg <- do.call(rbind, lapply(levels(deg$contraste), function(ct) {
 }))
 knitr::kable(
   resumo_deg, row.names = FALSE, align = "lllrrrrr",
-  col.names = c("Contraste", "Modelo", "Método", "Testados", "Com FDR calculado", "FDR < 5%", "DEGs", "UP / DOWN")
+  col.names = c(
+    "Contraste", "Modelo", "Método", "Testados", "Com FDR calculado",
+    "FDR < 5%", "DEGs", "UP / DOWN"
+  )
 )
 ```
 
@@ -701,27 +1569,70 @@ O efeito do estresse na expressão gênica é pequeno (@tbl-deg). Dos `r milhar(
 #| label: fig-volcano
 #| echo: false
 #| warning: false
-#| fig-cap: "Volcano plot do estresse vs. controle em cada sexo, sem e com ajuste pela composição do tecido. Os nomes indicam os DEGs. Linhas tracejadas: |log2FC| = 1."
+#| fig-cap: >
+#|   Volcano plot do estresse vs. controle em cada sexo, sem e com ajuste pela
+#|   composição do tecido. Os nomes indicam os DEGs. Linhas tracejadas: |log2FC|
+#|   = 1.
 #| fig-width: 9
 #| fig-height: 8
+
+# No requisito temos log2FC >= 1. Isso pode ser restritivo para um volcano-plot.
+# No volcano plot, queremos ter a visão dos genes em graus de expressão. Se a
+# análise for exploratória, o filtro de log2FC nào faz sentido. Você não inicia
+# uma exploração dos dados a partir de thresholds, mas vamos partir que os
+# pressupostos de pergunta estejam satisfeitos e como 10, 5, 20 e outros números
+# que são de nossa licença cientifica, podemos admitir log2FC >= 1, entregar a
+# atividade e achar que fizemos um excelente trabalho! Não. Nào mesmo se os
+# pressupostos (não só a estatistica se apropria desse termo) não estiverem
+# fundamentados.
 
 volcano <- subset(deg, contraste %in% names(sexos) & !is.na(p))
 classes <- c("UP", "DOWN", "FDR < 5%, efeito menor", "Não significativo")
 volcano$classe <- factor(
-  ifelse(volcano$sig, ifelse(volcano$log2FC > 0, classes[1], classes[2]),
-         ifelse(volcano$sig_fdr, classes[3], classes[4])),
-  levels = classes)
+  ifelse(
+    volcano$sig,
+    ifelse(volcano$log2FC > 0, classes[1], classes[2]),
+    ifelse(volcano$sig_fdr, classes[3], classes[4])
+  ),
+  levels = classes
+)
 
-ggplot(volcano[order(volcano$sig_fdr), ], aes(log2FC, -log10(p), colour = classe)) +
-  geom_vline(xintercept = c(-1, 1) * lfc_minimo, linetype = "dashed", colour = "grey50") +
+ggplot(
+  volcano[order(volcano$sig_fdr), ],
+  aes(log2FC, -log10(p), colour = classe)
+) +
+  geom_vline(
+    xintercept = c(-1, 1) * lfc_minimo,
+    linetype = "dashed",
+    colour = "grey50"
+  ) +
   geom_point(aes(size = sig_fdr, alpha = sig_fdr)) +
-  ggrepel::geom_text_repel(data = subset(volcano, sig), aes(label = gene), colour = "black", size = 3.2, fontface = "italic", seed = 1, max.overlaps = Inf, box.padding = 0.5, min.segment.length = 0) +
+  ggrepel::geom_text_repel(
+    data = subset(volcano, sig),
+    aes(label = gene),
+    colour = "black",
+    size = 3.2,
+    fontface = "italic",
+    seed = 1,
+    max.overlaps = Inf,
+    box.padding = 0.5,
+    min.segment.length = 0
+  ) +
   facet_grid(contraste ~ modelo) +
-  scale_colour_manual(values = setNames(c(BIOAIQ_PURPLE, BIOAIQ_ORANGE, BIOAIQ_BLUE, "grey75"), classes)) +
+  scale_colour_manual(
+    values = setNames(
+      c(BIOAIQ_PURPLE, BIOAIQ_ORANGE, BIOAIQ_BLUE, "grey75"),
+      classes
+    )
+  ) +
   scale_size_manual(values = c("TRUE" = 2.2, "FALSE" = 0.6), guide = "none") +
   scale_alpha_manual(values = c("TRUE" = 1, "FALSE" = 0.4), guide = "none") +
   guides(colour = guide_legend(override.aes = list(size = 3, alpha = 1))) +
-  labs(x = "log2 fold change (estresse / controle)", y = "-log10(p)", colour = NULL) +
+  labs(
+    x = "log2 fold change (estresse / controle)",
+    y = "-log10(p)",
+    colour = NULL
+  ) +
   theme_bioaiq(legend_position = "bottom")
 ```
 
@@ -730,35 +1641,80 @@ ggplot(volcano[order(volcano$sig_fdr), ], aes(log2FC, -log10(p), colour = classe
 ```{r}
 #| label: tbl-deg-lista
 #| echo: false
-#| tbl-cap: "Todos os DEGs, por contraste e modelo. UP: mais expresso no estresse. DOWN: menos expresso."
-
-cientifico <- function(x) formatC(x, format = "e", digits = 1, decimal.mark = ",")
-decimal <- function(x, n) formatC(x, format = "f", digits = n, decimal.mark = ",", big.mark = ".")
+#| tbl-cap: >
+#|   Todos os DEGs, por contraste e modelo. UP: mais expresso no estresse. DOWN:
+#|   menos expresso.
 
 lista_deg <- subset(deg, contraste %in% names(sexos) & sig)
 lista_deg$direcao <- ifelse(lista_deg$log2FC > 0, "UP", "DOWN")
-lista_deg <- lista_deg[order(lista_deg$contraste, lista_deg$modelo, -sign(lista_deg$log2FC), lista_deg$fdr), ]
+lista_deg <- lista_deg[
+  order(
+    lista_deg$contraste,
+    lista_deg$modelo,
+    -sign(lista_deg$log2FC),
+    lista_deg$fdr
+  ),
+]
 knitr::kable(
-  with(lista_deg, data.frame(contraste, modelo, direcao, paste0("*", gene, "*"),
-                             decimal(baseMean, 1), decimal(log2FC, 2), cientifico(p), cientifico(fdr))),
-  col.names = c("Contraste", "Modelo", "Lista", "Gene", "baseMean", "log2FC", "p-valor", "padj"),
-  row.names = FALSE, align = "llllrrrr"
+  with(
+    lista_deg,
+    data.frame(
+      contraste,
+      modelo,
+      direcao,
+      paste0("*", gene, "*"),
+      decimal(baseMean, 1),
+      decimal(log2FC, 2),
+      cientifico(p),
+      cientifico(fdr)
+    )
+  ),
+  col.names = c(
+    "Contraste", "Modelo", "Lista", "Gene", "baseMean", "log2FC", "p-valor",
+    "padj"
+  ),
+  row.names = FALSE,
+  align = "llllrrrr"
 )
 
 # Tabela completa do DESeq2 (todos os genes), um CSV por contraste e modelo.
 # O workflow copia a pasta resultados/ para o site.
-dir.create("resultados", showWarnings = FALSE)
-colunas <- c(id = "ensembl", gene = "gene", baseMean = "baseMean", log2FC = "log2FC", p = "pvalue", fdr = "padj")
-arquivos_deg <- expand.grid(modelo = names(modelos), contraste = names(sexos), stringsAsFactors = FALSE)
-arquivos_deg$csv <- paste0("resultados/deg_", c(Female = "femeas", Male = "machos")[sexos[arquivos_deg$contraste]],
-                           "_", gsub(" ", "_", tolower(arquivos_deg$modelo)), ".csv")
+arquivos_deg <- expand.grid(
+  modelo = names(modelos),
+  contraste = names(sexos),
+  stringsAsFactors = FALSE
+)
+arquivos_deg$csv <- paste0(
+  "resultados/deg_",
+  c(Female = "femeas", Male = "machos")[sexos[arquivos_deg$contraste]],
+  "_",
+  gsub(" ", "_", tolower(arquivos_deg$modelo)),
+  ".csv"
+)
 for (i in seq_len(nrow(arquivos_deg))) {
-  x <- subset(deg, contraste == arquivos_deg$contraste[i] & modelo == arquivos_deg$modelo[i])
+  x <- subset(
+    deg,
+    contraste == arquivos_deg$contraste[i] & modelo == arquivos_deg$modelo[i]
+  )
   saida <- setNames(x[, names(colunas)], colunas)
   saida$lista <- ifelse(!x$sig, "", ifelse(x$log2FC > 0, "UP", "DOWN"))
-  write.csv(saida[order(saida$pvalue), ], arquivos_deg$csv[i], row.names = FALSE, na = "")
+  write.csv(
+    saida[order(saida$pvalue), ],
+    arquivos_deg$csv[i],
+    row.names = FALSE,
+    na = ""
+  )
 }
-links_deg <- paste0("[", arquivos_deg$contraste, ", ", tolower(arquivos_deg$modelo), "](", arquivos_deg$csv, ")", collapse = "; ")
+links_deg <- paste0(
+  "[",
+  arquivos_deg$contraste,
+  ", ",
+  tolower(arquivos_deg$modelo),
+  "](",
+  arquivos_deg$csv,
+  ")",
+  collapse = "; "
+)
 ```
 
 A tabela completa, com baseMean, log2FC, p-valor e padj de todos os genes, está disponível em CSV: `r links_deg`. A coluna `lista` identifica os genes UP e DOWN.
@@ -768,7 +1724,9 @@ A tabela completa, com baseMean, log2FC, p-valor e padj de todos os genes, está
 ```{r}
 #| label: fig-heatmap-deg
 #| echo: false
-#| fig-cap: "Expressão dos DEGs em cada amostra (VST, padronizada por gene). Inclui todos os genes da lista, de qualquer contraste ou modelo."
+#| fig-cap: >
+#|   Expressão dos DEGs em cada amostra (VST, padronizada por gene). Inclui
+#|   todos os genes da lista, de qualquer contraste ou modelo.
 #| fig-width: 10
 #| fig-height: 6
 
@@ -779,24 +1737,47 @@ ordem_genes <- ids_deg[hclust(dist(z_deg))$order]
 nome_deg <- setNames(deg$gene, deg$id)[ids_deg]
 
 heatmap_df <- data.frame(
-  gene    = factor(rep(nome_deg, times = ncol(z_deg)), levels = nome_deg[ordem_genes]),
+  gene    = factor(
+    rep(nome_deg, times = ncol(z_deg)),
+    levels = nome_deg[ordem_genes]
+  ),
   amostra = rep(colnames(z_deg), each = length(ids_deg)),
   z       = as.vector(z_deg)
 )
 i <- match(heatmap_df$amostra, rownames(meta))
 heatmap_df$grupo <- factor(
-  paste(ifelse(meta$sexo[i] == "Female", "Fêmea", "Macho"), ifelse(meta$tratamento[i] == "Ctrl", "controle", "estresse"), sep = ", "),
-  levels = c("Fêmea, controle", "Fêmea, estresse", "Macho, controle", "Macho, estresse"))
+  paste(
+    ifelse(meta$sexo[i] == "Female", "Fêmea", "Macho"),
+    ifelse(meta$tratamento[i] == "Ctrl", "controle", "estresse"),
+    sep = ", "
+  ),
+  levels = c(
+    "Fêmea, controle", "Fêmea, estresse", "Macho, controle", "Macho, estresse"
+  )
+)
 
 ggplot(heatmap_df, aes(amostra, gene, fill = z)) +
   geom_tile(colour = "white", linewidth = 0.5) +
   facet_grid(~ grupo, scales = "free_x", space = "free_x") +
-  scale_fill_gradient2(low = BIOAIQ_ORANGE, mid = "grey95", high = BIOAIQ_PURPLE, midpoint = 0) +
+  scale_fill_gradient2(
+    low = BIOAIQ_ORANGE,
+    mid = "grey95",
+    high = BIOAIQ_PURPLE,
+    midpoint = 0
+  ) +
   labs(x = NULL, y = NULL, fill = "Expressão\n(z-score)") +
   theme_bioaiq() +
-  theme(panel.grid.major = element_blank(), axis.text.y = element_text(face = "italic"),
-        axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = 9),
-        strip.text = element_text(size = 10))
+  theme(
+    panel.grid.major = element_blank(),
+    axis.text.y = element_text(face = "italic"),
+    axis.text.x = element_text(
+      angle = 90,
+      hjust = 1,
+      vjust = 0.5,
+      size = 9
+    ),
+    strip.text = element_text(size = 10)
+  )
 ```
 
 A @fig-heatmap-deg permite ver se a diferença aparece em todas as amostras do grupo ou só em algumas. *Fggy* é o caso mais consistente: todas as fêmeas do grupo estresse têm expressão menor do que todas as fêmeas do controle. Em vários outros genes, a diferença vem de poucas amostras, o que discutimos a seguir.
@@ -817,7 +1798,10 @@ knitr::kable(
     format(round(comuns$log2FC_com, 2), decimal.mark = ",", nsmall = 2),
     formatC(comuns$fdr_com, format = "e", digits = 1, decimal.mark = ",")
   ),
-  col.names = c("Contraste", "Gene", "log2FC sem ajuste", "FDR sem ajuste", "log2FC com ajuste", "FDR com ajuste"),
+  col.names = c(
+    "Contraste", "Gene", "log2FC sem ajuste", "FDR sem ajuste",
+    "log2FC com ajuste", "FDR com ajuste"
+  ),
   row.names = FALSE, align = "llrrrr"
 )
 ```
@@ -831,8 +1815,40 @@ O roteiro da análise define modelo, critério e entregas, mas não prevê algum
 ```{r}
 #| label: tbl-deg-alertas
 #| echo: false
-#| tbl-cap: "Alertas para cada DEG. Correlação entre irmãos: expressão da fêmea e do macho da mesma ninhada, descontada a média do tratamento (11 pares)."
+#| tbl-cap: >
+#|   Alertas para cada DEG. Correlação entre irmãos: expressão da fêmea e do
+#|   macho da mesma ninhada, descontada a média do tratamento (11 pares).
 
+# Log normalization. Essa é uma parte interessante, mas muitas vezes não tratada
+# com o "rigor". Em projetos de tecnologia, um erro pequeno pode ter uma
+# catástrofe gigante vejamos o bug no software estabilizador do Boeing 737 Max.
+# Centenas de pessoas morreram porque um o software tinha um bug que causava
+# erro no estabilizador vertical, um bug de p < 0.05, e o p chegou a valores
+# dentro do 0,05, o aviao virava uma montanha russa de destino tragicamente
+# previsível. Mas, em biociências eu vejo as pessoas empregando a palavra
+# "rigor" quando aceitam 5%. E porque 5%, porque ficou consolidado. Ai vem
+# p-hacking, e o rigor vai embora. E é viável dizer que com um log2FC > 8 que
+# 99,9999% dos profissionais em biociencias sentem arrepios de log, quadrados
+# (R^2, por exemplo), exponenciais em qualquer contexto, até notação científica.
+# E ainda assim lidam o tempo todo com: pKa, pH, kcat, distribuição de Poisson
+# (diz poá-sõ) etc. Vejamos na tabela de normalizadas: Vamos ver três linhas com
+# colunas (as seis primeiras já nos dá um exemplo)
+# ESSAS LINHAS NÃO ESTÃO COM LINT, OU SEJA, ESTÃO DESFORMATADADAS CONFORME A
+# NORMA Tidyverse Style Guide
+#                          N1_12       N2_4       N3_16        N4_1       N5_11       N7_7
+# ENSMUSG00000000001 9989.821198 7937.54305 8785.273050 7744.358545 8329.625552 8694.41454
+# ENSMUSG00000000028  291.274969  322.33677  412.604503  285.012459  296.570793  338.74342
+# ENSMUSG00000000037    3.901004    2.68614    6.594136    4.560199    2.229856    9.81865
+#
+# Após a operação de log2:
+#                        N1_12      N2_4      N3_16      N4_1     N5_11      N7_7
+# ENSMUSG00000000001 13.286388 12.954659 13.1010356 12.919116 13.024209 13.086039
+# ENSMUSG00000000028  8.191182  8.336894  8.6921081  8.159934  8.217089  8.408302
+# ENSMUSG00000000049  1.848265  8.643466  0.9575576  2.744215  2.119284  6.148891
+#
+# A mesma matriz, mas os valores estao muito mais ajustados entre si. Fica mais
+# fácil perceber o quão distantes estão entre si após a etapa. Antes a linha 3 e
+# a linha 1 distoavam tanto que poderiamos pensar em quem delas é outlier.
 log_norm <- log2(normalizadas[manter, ] + 1)
 
 # Irmãos: a mesma ninhada na mesma posição das duas matrizes
@@ -843,32 +1859,55 @@ expr_m <- log_norm[, !femea][, match(pares, meta$ninhada[!femea])]
 trat_pares <- meta$tratamento[match(pares, meta$ninhada)]
 # Sem a média do tratamento, sobra a variação entre ninhadas do mesmo grupo
 centrar <- function(x) {
-  for (t in unique(trat_pares)) x[, trat_pares == t] <- x[, trat_pares == t] - rowMeans(x[, trat_pares == t])
+  for (t in unique(trat_pares)) {
+    x[, trat_pares == t] <- x[, trat_pares == t] -
+      rowMeans(x[, trat_pares == t])
+  }
   x
 }
 expr_f <- centrar(expr_f)
 expr_m <- centrar(expr_m)
-cor_irmaos <- rowSums(expr_f * expr_m) / sqrt(rowSums(expr_f^2) * rowSums(expr_m^2))
+cor_irmaos <- rowSums(expr_f * expr_m) /
+  sqrt(rowSums(expr_f^2) * rowSums(expr_m^2))
 
 alertas <- do.call(rbind, lapply(ids_deg, function(g) {
   x <- lista_deg[lista_deg$id == g, ]
   quase_ausente <- sum(normalizadas[g, ] < limiar)
   notas <- c(
     if (cor_irmaos[[g]] >= 0.7) "acompanha a ninhada",
-    if (quase_ausente >= ncol(normalizadas) / 3) "quase ausente em parte das amostras",
+    if (quase_ausente >= ncol(normalizadas) / 3) {
+      "quase ausente em parte das amostras"
+    },
     if (length(unique(x$direcao)) > 1) "direção oposta entre os sexos",
     if (!any(duplicated(x$contraste))) "só em um dos modelos"
   )
   data.frame(
     gene = paste0("*", x$gene[1], "*"),
-    onde = paste(unique(paste0(x$contraste, " (", x$direcao, ")")), collapse = ", "),
+    onde = paste(
+      unique(paste0(x$contraste, " (", x$direcao, ")")),
+      collapse = ", "
+    ),
     irmaos = decimal(cor_irmaos[[g]], 2),
     ausente = paste(quase_ausente, "de", ncol(normalizadas)),
-    alerta = if (length(notas)) paste(notas, collapse = "; ") else "nenhum destes"
+    alerta = if (length(notas)) {
+      paste(notas, collapse = "; ")
+    } else {
+      "nenhum destes"
+    }
   )
 }))
-knitr::kable(alertas, row.names = FALSE, align = "llrrl",
-             col.names = c("Gene", "DEG em", "Correlação entre irmãos", paste("Amostras com menos de", limiar, "contagens"), "Alerta"))
+knitr::kable(
+  alertas,
+  row.names = FALSE,
+  align = "llrrl",
+  col.names = c(
+    "Gene",
+    "DEG em",
+    "Correlação entre irmãos",
+    paste("Amostras com menos de", limiar, "contagens"),
+    "Alerta"
+  )
+)
 ```
 
 - **Ninhada, e não tratamento.** Alguns genes são altos ou quase nulos nos dois irmãos da mesma ninhada. O caso mais claro é *Rps3a2*, um pseudogene: ele tem contagem alta só em amostras das ninhadas controle `N2`, `N3` e `N4`. Esse padrão sugere uma diferença genética entre as famílias, que pode ter ficado concentrada em um dos grupos por acaso. *H2-Q2* e *H2-T7* também acompanham a ninhada e pertencem ao complexo principal de histocompatibilidade, uma região com muita variação genética. Como cada ninhada recebeu um único tratamento, o modelo não consegue separar os dois efeitos.
@@ -889,30 +1928,45 @@ Para saber quantos genes o DESeq2 aponta sem um efeito do estresse, repetimos a 
 #| label: fig-permutacao
 #| echo: false
 #| message: false
-#| fig-cap: "DEGs com os rótulos embaralhados (cada ponto cinza é um embaralhamento) e com os grupos reais (losango)."
+#| fig-cap: >
+#|   DEGs com os rótulos embaralhados (cada ponto cinza é um embaralhamento) e
+#|   com os grupos reais (losango).
 #| fig-width: 9
 #| fig-height: 5
 
-# O cálculo leva alguns minutos, por isso o resultado fica salvo em um CSV.
-# Se a análise mudar (filtro, modelos, FDR ou log2FC), apague o CSV e renderize de novo.
+# O cálculo leva alguns minutos, por isso o resultado fica salvo em um CSV. Se a
+# análise mudar (filtro, modelos, FDR ou log2FC), apague o CSV e renderize de
+# novo.
 arquivo_permutacao <- "includes/permutacao_deg.csv"
-if (!file.exists(arquivo_permutacao)) { 
+if (!file.exists(arquivo_permutacao)) {
   source("includes/permutacao_deg.R")
 }
-# Vamos ler o arquivo que já existe, ou que foi recém-criado. O arquivo foi comitado no
-# github para evitar recalcular entre execuções (sejam minhas ou da Eduarda)
+# Vamos ler o arquivo que já existe, ou que foi recém-criado. O arquivo foi
+# comitado no github para evitar recalcular entre execuções (sejam minhas ou da
+# Eduarda)
 permutacao <- read.csv(arquivo_permutacao)
 
 nome_sexo <- setNames(names(sexos), sexos)
-permutacao$grupo <- paste(nome_sexo[permutacao$sexo], tolower(permutacao$modelo), sep = ", ")
+permutacao$grupo <- paste(
+  nome_sexo[permutacao$sexo],
+  tolower(permutacao$modelo),
+  sep = ", "
+)
 
-reais <- expand.grid(modelo = names(modelos), contraste = names(sexos), stringsAsFactors = FALSE)
+reais <- expand.grid(
+  modelo = names(modelos),
+  contraste = names(sexos),
+  stringsAsFactors = FALSE
+)
 reais$grupo <- paste(reais$contraste, tolower(reais$modelo), sep = ", ")
 reais$genes <- mapply(n_sig, reais$contraste, reais$modelo)
 # Embaralhamentos com pelo menos tantos genes quanto os grupos reais
 reais$total <- sapply(reais$grupo, function(g) sum(permutacao$grupo == g))
-reais$iguais_ou_mais <- mapply(function(g, n) sum(permutacao$genes[permutacao$grupo == g] >= n),
-                               reais$grupo, reais$genes)
+reais$iguais_ou_mais <- mapply(
+  function(g, n) sum(permutacao$genes[permutacao$grupo == g] >= n),
+  reais$grupo,
+  reais$genes
+)
 frequencia <- function(g) {
   x <- reais[reais$grupo == g, ]
   paste(x$iguais_ou_mais, "de", x$total)
@@ -923,7 +1977,10 @@ pontos <- rbind(
   data.frame(reais[, c("grupo", "genes")], tipo = "Grupos reais")
 )
 pontos$grupo <- factor(pontos$grupo, levels = rev(reais$grupo))
-pontos$tipo <- factor(pontos$tipo, levels = c("Rótulos embaralhados", "Grupos reais"))
+pontos$tipo <- factor(
+  pontos$tipo,
+  levels = c("Rótulos embaralhados", "Grupos reais")
+)
 
 # Uma cor para cada losango
 cores_grupos <- setNames(
@@ -932,12 +1989,33 @@ cores_grupos <- setNames(
 )
 
 ggplot(pontos, aes(genes, grupo, shape = tipo)) +
-  geom_point(data = subset(pontos, tipo == "Rótulos embaralhados"), fill = "grey45", size = 2.5, alpha = 0.6, colour = "white", position = position_jitter(width = 0, height = 0.22, seed = 1)) +
-  geom_point(data = subset(pontos, tipo == "Grupos reais"), aes(fill = grupo), size = 5, colour = "white") +
-  scale_x_continuous(transform = scales::pseudo_log_trans(base = 10), breaks = c(0, 1, 3, 10, 30, 100, 300)) +
+  geom_point(
+    data = subset(pontos, tipo == "Rótulos embaralhados"),
+    fill = "grey45",
+    size = 2.5,
+    alpha = 0.6,
+    colour = "white",
+    position = position_jitter(width = 0, height = 0.22, seed = 1)
+  ) +
+  geom_point(
+    data = subset(pontos, tipo == "Grupos reais"),
+    aes(fill = grupo),
+    size = 5,
+    colour = "white"
+  ) +
+  scale_x_continuous(
+    transform = scales::pseudo_log_trans(base = 10),
+    breaks = c(0, 1, 3, 10, 30, 100, 300)
+  ) +
   scale_fill_manual(values = cores_grupos, guide = "none") +
-  scale_shape_manual(values = c("Rótulos embaralhados" = 21, "Grupos reais" = 23)) +
-  guides(shape = guide_legend(override.aes = list(size = 4, alpha = 1, fill = "grey45"))) +
+  scale_shape_manual(
+    values = c("Rótulos embaralhados" = 21, "Grupos reais" = 23)
+  ) +
+  guides(
+    shape = guide_legend(
+      override.aes = list(size = 4, alpha = 1, fill = "grey45")
+    )
+  ) +
   labs(x = "DEGs (escala log)", y = NULL, shape = NULL) +
   theme_bioaiq(legend_position = "bottom")
 ```
@@ -953,12 +2031,1429 @@ Há um ponto discrepante. Sem o corte de log2FC, os machos sem ajuste têm `r su
 
 O teste avalia o número total de genes, e não cada gene. Ele não descarta os candidatos da @tbl-deg-comuns, mas mostra que listas desse tamanho podem surgir sem efeito do tratamento.
 
+### Enriquecimento funcional: Gene Ontology (GO)
+
+```{r}
+#| label: go
+#| echo: false
+#| message: false
+#| warning: false
+
+# Do Ensembl para o Entrez, que é o identificador usado pelo clusterProfiler
+entrez <- AnnotationDbi::select(
+  org.Mm.eg.db::org.Mm.eg.db,
+  keys = rownames(contagens_deg),
+  columns = "ENTREZID",
+  keytype = "ENSEMBL"
+)
+entrez <- entrez[!is.na(entrez$ENTREZID), ]
+para_entrez <- function(ids) unique(entrez$ENTREZID[entrez$ENSEMBL %in% ids])
+
+versao_org <- as.character(packageVersion("org.Mm.eg.db"))
+meta_org <- AnnotationDbi::metadata(org.Mm.eg.db::org.Mm.eg.db)
+data_go <- meta_org$value[meta_org$name == "GOSOURCEDATE"]
+
+# Uma linha por lista: modelo x critério x direção
+criterios <- c("Oficial", "Exploratória")
+listas <- expand.grid(
+  direcao = c("UP", "DOWN"),
+  criterio = criterios,
+  modelo = names(modelos_sexo),
+  stringsAsFactors = FALSE
+)
+genes_lista <- lapply(seq_len(nrow(listas)), function(i) {
+  x <- subset(deg_mf, modelo == listas$modelo[i])
+  passou <- if (listas$criterio[i] == "Oficial") x$sig else x$sig_fdr
+  x$id[passou & (x$log2FC > 0) == (listas$direcao[i] == "UP")]
+})
+# Universo: genes que receberam FDR, ou seja, que poderiam entrar na lista
+universo <- function(m) {
+  para_entrez(deg_mf$id[deg_mf$modelo == m & !is.na(deg_mf$fdr)])
+}
+
+listas$genes    <- lengths(genes_lista)
+listas$mapeados <- lengths(lapply(genes_lista, para_entrez))
+listas$universo <- sapply(listas$modelo, function(m) length(universo(m)))
+
+# Símbolo e correlação com a decídua (nas amostras controle) de cada gene do
+# Entrez
+nome_mf_todos <- setNames(mf_par$gene, mf_par$id)
+simbolo <- setNames(nome_mf_todos[entrez$ENSEMBL], entrez$ENTREZID)
+rho_entrez <- setNames(rho_ctrl[entrez$ENSEMBL], entrez$ENTREZID)
+
+# Executa uma função de ORA em todas as listas e junta os resultados
+rodar_ora <- function(funcao) {
+  do.call(rbind, lapply(which(listas$mapeados > 0), function(i) {
+    r <- funcao(para_entrez(genes_lista[[i]]), universo(listas$modelo[i]))
+    if (is.null(r) || nrow(as.data.frame(r)) == 0) return(NULL)
+    r <- as.data.frame(r)
+    membros <- strsplit(r$geneID, "/")
+    r$geneID <- sapply(membros, function(g) paste(simbolo[g], collapse = "/"))
+    # Mediana da correlação dos genes do termo com a decídua
+    r$rho_decidua <- sapply(membros, function(g) median(rho_entrez[g]))
+    data.frame(listas[i, c("modelo", "criterio", "direcao")],
+               r[
+                 ,
+                 c(
+                   "ID", "Description", "GeneRatio", "BgRatio", "pvalue",
+                   "p.adjust", "geneID", "Count", "rho_decidua"
+                 )
+               ],
+               row.names = NULL)
+  }))
+}
+marcar_ora <- function(x) {
+  x$sig <- x$p.adjust < fdr
+  x$interpretavel <- x$sig & x$Count >= 2
+  x
+}
+
+dominios <- c("BP", "MF", "CC")
+ora_go <- marcar_ora(do.call(rbind, lapply(dominios, function(d) {
+  cbind(dominio = d, rodar_ora(function(genes, uni) {
+    clusterProfiler::enrichGO(
+      genes,
+      org.Mm.eg.db::org.Mm.eg.db,
+      ont = d,
+      universe = uni,
+      pvalueCutoff = 1,
+      qvalueCutoff = 1
+    )
+  }))
+})))
+
+# Termos com exatamente os mesmos genes repetem a mesma informação:
+# mostramos o de menor padj e contamos quantos outros ele representa
+sem_repeticao <- function(x, chave) {
+  x <- x[order(x$p.adjust, -x$Count), ]
+  grupo <- interaction(x[, chave], drop = TRUE)
+  x$outros <- as.vector(table(grupo)[grupo]) - 1
+  x[!duplicated(grupo), ]
+}
+razao <- function(x) {
+  sapply(strsplit(x, "/"), function(v) as.numeric(v[1]) / as.numeric(v[2]))
+}
+
+write.csv(
+  ora_go[, setdiff(names(ora_go), c("sig", "interpretavel"))],
+  "resultados/go_ora.csv",
+  row.names = FALSE
+)
+```
+
+Usamos a anotação de *Mus musculus* do pacote `org.Mm.eg.db` `r versao_org`, com a GO de `r data_go`. Dos `r milhar(nrow(contagens_deg))` genes testados, `r milhar(length(unique(entrez$ENSEMBL)))` têm identificador Entrez. A @tbl-go-listas mostra o tamanho de cada lista e o que foi encontrado.
+
+```{r}
+#| label: tbl-go-listas
+#| echo: false
+#| tbl-cap: >
+#|   Listas usadas na ORA (machos vs. fêmeas no estresse) e termos GO com padj <
+#|   0,05. Entre parênteses, os termos com pelo menos dois genes da lista.
+
+contar_termos <- function(i, d) {
+  x <- merge(
+    ora_go[ora_go$dominio == d, ],
+    listas[i, c("modelo", "criterio", "direcao")]
+  )
+  paste0(sum(x$sig), " (", sum(x$interpretavel), ")")
+}
+tabela_listas <- data.frame(
+  listas[, c("modelo", "criterio", "direcao", "genes", "mapeados")],
+  universo = milhar(listas$universo),
+  sapply(
+    dominios,
+    function(d) sapply(seq_len(nrow(listas)), contar_termos, d = d)
+  )
+)
+tabela_listas <- tabela_listas[
+  order(factor(tabela_listas$criterio, levels = criterios)),
+]
+knitr::kable(
+  tabela_listas,
+  row.names = FALSE,
+  align = "lllrrrrrr",
+  col.names = c(
+    "Modelo", "Lista", "Direção", "Genes", "Mapeados", "Universo", dominios
+  )
+)
+```
+
+**DEGs (lista oficial).** Os `r listas$genes[1]` genes UP e os `r listas$genes[2]` genes DOWN do modelo pareado não têm nenhum termo com padj \< 0,05. No modelo com ajuste, alguns termos passam do corte, mas cada um depende de um único gene, e isso não demonstra enriquecimento. A @fig-go-oficial mostra os termos de menor padj do modelo pareado, para registro.
+
+```{r}
+#| label: fig-go-oficial
+#| echo: false
+#| fig-cap: >
+#|   ORA dos DEGs do modelo pareado: os quatro termos GO de menor padj com pelo
+#|   menos dois genes, por direção e domínio. Nenhum é significativo (padj <
+#|   0,05). Nas listas sem termos com dois genes, nada é mostrado.
+#| fig-width: 10
+#| fig-height: 5
+
+abreviar <- function(x, n = 55) {
+  ifelse(nchar(x) > n, paste0(substr(x, 1, n - 1), "…"), x)
+}
+dotplot_ora <- function(x) {
+  x$razao <- razao(x$GeneRatio)
+  x$lista <- paste0(x$direcao, ", ", tolower(x$modelo))
+  x <- x[order(x$lista, x$razao, -x$p.adjust), ]
+  x$rotulo <- factor(x$rotulo, levels = unique(x$rotulo))
+  ggplot(x, aes(razao, rotulo, size = Count, colour = p.adjust)) +
+    geom_point() +
+    facet_wrap(~ lista, ncol = 1, scales = "free_y", space = "free_y") +
+    scale_colour_gradient(
+      low = BIOAIQ_PURPLE,
+      high = "grey75",
+      trans = "log10",
+      labels = function(v) {
+        formatC(v, format = "g", digits = 1, decimal.mark = ",")
+      }
+    ) +
+    scale_size_continuous(
+      breaks = function(l) unique(round(pretty(l, 3))),
+      range = c(3, 7)
+    ) +
+    scale_x_continuous(expand = expansion(mult = 0.1)) +
+    labs(
+      x = "GeneRatio (genes da lista no termo / genes da lista anotados)",
+      y = NULL,
+      size = "Genes",
+      colour = "padj"
+    ) +
+    theme_bioaiq() +
+    theme(
+      axis.text.y = element_text(size = 9),
+      strip.text = element_text(size = 10)
+    )
+}
+# Os n termos de menor padj em cada grupo
+melhores <- function(x, grupos, n) {
+  x <- x[order(x$p.adjust, -x$Count), ]
+  do.call(rbind, lapply(split(x, x[, grupos], drop = TRUE), head, n = n))
+}
+
+oficial <- sem_repeticao(
+  subset(ora_go, criterio == "Oficial" & modelo == "Pareado" & Count >= 2),
+  c("direcao", "dominio", "geneID")
+)
+oficial <- melhores(oficial, c("direcao", "dominio"), 4)
+oficial$rotulo <- paste0(oficial$dominio, ": ", abreviar(oficial$Description))
+dotplot_ora(oficial)
+```
+
+**Lista exploratória.** Com todos os genes de FDR \< 5%, aparecem termos sustentados por vários genes. A @tbl-go-exploratoria e a @fig-go-exploratoria trazem os principais do modelo pareado, e a tabela completa está em [CSV](resultados/go_ora.csv).
+
+```{r}
+#| label: tbl-go-exploratoria
+#| echo: false
+#| tbl-cap: >
+#|   Lista exploratória, modelo pareado: até cinco termos GO de menor padj por
+#|   direção e domínio. Termos com os mesmos genes aparecem uma vez. ρ com
+#|   decídua: mediana da correlação de Spearman entre os genes do termo e o
+#|   escore de decídua, nas 12 amostras controle.
+
+exploratoria <- sem_repeticao(
+  subset(
+    ora_go,
+    criterio == "Exploratória" & modelo == "Pareado" & interpretavel
+  ),
+  c("direcao", "dominio", "geneID")
+)
+exploratoria <- melhores(exploratoria, c("direcao", "dominio"), 5)
+exploratoria <- exploratoria[
+  order(
+    exploratoria$direcao == "DOWN",
+    match(exploratoria$dominio, dominios),
+    exploratoria$p.adjust
+  ),
+]
+# Até oito genes por termo; a lista inteira está no CSV
+genes_italico <- function(x, n = 8) {
+  sapply(strsplit(x, "/"), function(g) {
+    paste0(
+      "*",
+      paste(head(g, n), collapse = "*, *"),
+      "*",
+      if (length(g) > n) paste0(" (+", length(g) - n, ")")
+    )
+  })
+}
+knitr::kable(
+  with(
+    exploratoria,
+    data.frame(
+      direcao,
+      dominio,
+      paste0(abreviar(Description, 90), " (", ID, ")"),
+      GeneRatio,
+      BgRatio,
+      cientifico(p.adjust),
+      decimal(rho_decidua, 2),
+      genes_italico(geneID)
+    )
+  ),
+  col.names = c(
+    "Direção", "Domínio", "Termo", "GeneRatio", "BgRatio", "padj",
+    "ρ com decídua", "Genes"
+  ),
+  row.names = FALSE,
+  align = "lllrrrrl"
+)
+```
+
+```{r}
+#| label: fig-go-exploratoria
+#| echo: false
+#| fig-cap: >
+#|   ORA da lista exploratória, modelo pareado: os termos da tabela anterior.
+#| fig-width: 10
+#| fig-height: 8
+
+exploratoria$rotulo <- paste0(
+  exploratoria$dominio,
+  ": ",
+  abreviar(exploratoria$Description)
+)
+dotplot_ora(exploratoria)
+```
+
+#### Interpretação dos termos
+
+- **UP nos machos: matriz extracelular, colágeno e lisossomo.** Os termos reúnem metaloproteinases (*Mmp11*, *Mmp14*, *Mmp23*) e enzimas lisossômicas (*Hexa*, *Ctsl*, *Hpse*). Em geral, esses genes aumentam junto com o escore de decídua nas amostras controle, que não entraram no contraste.
+- **DOWN nos machos: desenvolvimento da placenta e transporte.** Aqui estão genes do trofoblasto e do labirinto, a região de trocas entre mãe e feto: *Syna* e *Synb*, que codificam as sincitinas, *Igf2*, *Cdkn1c*, *Esx1* e transportadores de aminoácidos, como *Slc7a5*. A correlação desses genes com a decídua nos controles é negativa, mas fraca (@tbl-go-exploratoria).
+- **As duas direções podem ter a mesma causa.** Se uma amostra tem mais decídua (tecido materno), a fração de labirinto (tecido fetal) diminui, e os genes do labirinto parecem menos expressos. Os machos têm mais decídua em 5 das 6 ninhadas (@fig-decidua-pares). Para os termos UP, essa explicação tem bom apoio nos dados. Para os termos DOWN, ela é plausível, mas a correlação fraca não permite descartar uma diferença entre os sexos.
+- **Com o ajuste pela composição, esses termos desaparecem.** Restam termos de função molecular apoiados em dois ou três genes: transportadores ABC (*Abca3* e *Abcc10*) e enzimas que modificam histonas (*Oga*, *Taf1* e *Suv39h1*). *Taf1* e *Suv39h1* estão no cromossomo X, o que pode refletir a dose do X nas fêmeas. São poucos genes para afirmar mais do que isso.
+
+Transporte de nutrientes e desenvolvimento do labirinto são temas centrais para DOHaD, e seria tentador concluir que a placenta dos machos responde pior ao estresse. Estes dados não sustentam essa conclusão: os DEGs não têm enriquecimento, os termos vêm da lista exploratória, e o contraste não inclui o grupo controle.
+
+### Enriquecimento de vias: KEGG
+
+```{r}
+#| label: kegg
+#| echo: false
+#| message: false
+#| warning: false
+
+# Vias de camundongo e a data da base, direto do KEGG
+kegg <- clusterProfiler::download_KEGG("mmu")
+vias_genes <- kegg$KEGGPATHID2EXTID
+vias_nomes <- kegg$KEGGPATHID2NAME
+vias_nomes$to <- sub(" - Mus musculus.*$", "", vias_nomes$to)
+info_kegg <- readLines("https://rest.kegg.jp/info/pathway")
+data_kegg <- sub(
+  ".*Last update ",
+  "",
+  grep("Last update", info_kegg, value = TRUE)[1]
+)
+
+ora_kegg <- marcar_ora(rodar_ora(function(genes, uni) {
+  clusterProfiler::enricher(
+    genes,
+    universe = uni,
+    TERM2GENE = vias_genes,
+    TERM2NAME = vias_nomes,
+    pvalueCutoff = 1,
+    qvalueCutoff = 1
+  )
+}))
+write.csv(
+  ora_kegg[, setdiff(names(ora_kegg), c("sig", "interpretavel"))],
+  "resultados/kegg_ora.csv",
+  row.names = FALSE
+)
+
+no_kegg <- function(ids) sum(ids %in% vias_genes$to)
+```
+
+A base foi atualizada em `r data_kegg` e tem `r milhar(length(unique(vias_genes$from)))` vias de camundongo com genes anotados. A @tbl-kegg-listas mostra quantos genes de cada lista têm via anotada.
+
+```{r}
+#| label: tbl-kegg-listas
+#| echo: false
+#| tbl-cap: >
+#|   Mapeamento no KEGG e vias com padj < 0,05. A última coluna conta as vias
+#|   com pelo menos dois genes da lista.
+
+resumo_kegg <- listas
+resumo_kegg$com_via <- sapply(genes_lista, function(g) no_kegg(para_entrez(g)))
+resumo_kegg$uni_via <- milhar(
+  sapply(resumo_kegg$modelo, function(m) no_kegg(universo(m)))
+)
+contar_vias <- function(coluna) {
+  sapply(seq_len(nrow(listas)), function(i) {
+    chave <- listas[i, c("modelo", "criterio", "direcao")]
+    sum(merge(ora_kegg, chave)[[coluna]])
+  })
+}
+resumo_kegg$vias <- contar_vias("sig")
+resumo_kegg$vias2 <- contar_vias("interpretavel")
+resumo_kegg <- resumo_kegg[
+  order(factor(resumo_kegg$criterio, levels = criterios)),
+]
+knitr::kable(
+  resumo_kegg[
+    ,
+    c(
+      "modelo", "criterio", "direcao", "mapeados", "com_via", "uni_via", "vias",
+      "vias2"
+    )
+  ],
+  row.names = FALSE, align = "lllrrrrr",
+  col.names = c(
+    "Modelo", "Lista", "Direção", "Genes no Entrez", "Com via no KEGG",
+    "Universo com via", "padj < 0,05", "Com 2 genes ou mais"
+  )
+)
+```
+
+**DEGs (lista oficial).** Nenhuma via com pelo menos dois DEGs tem padj \< 0,05. A @tbl-kegg mostra as de menor padj, junto com as da lista exploratória, e a @fig-kegg resume as duas listas. A tabela completa está em [CSV](resultados/kegg_ora.csv).
+
+```{r}
+#| label: tbl-kegg
+#| echo: false
+#| tbl-cap: >
+#|   Vias do KEGG com pelo menos dois genes: as cinco de menor padj em cada
+#|   lista. ρ com decídua: mediana da correlação de Spearman entre os genes da
+#|   via e o escore de decídua, nas 12 amostras controle.
+
+vias <- melhores(
+  subset(ora_kegg, Count >= 2),
+  c("criterio", "modelo", "direcao"),
+  5
+)
+vias <- vias[
+  order(
+    match(vias$criterio, criterios),
+    vias$modelo,
+    vias$direcao == "DOWN",
+    vias$p.adjust
+  ),
+]
+knitr::kable(
+  with(
+    vias,
+    data.frame(
+      criterio,
+      modelo,
+      direcao,
+      paste0(Description, " (", ID, ")"),
+      GeneRatio,
+      BgRatio,
+      decimal(p.adjust, 3),
+      ifelse(sig, "Sim", "Não"),
+      decimal(rho_decidua, 2),
+      genes_italico(geneID)
+    )
+  ),
+  col.names = c(
+    "Lista", "Modelo", "Direção", "Via", "GeneRatio", "BgRatio", "padj",
+    "padj < 0,05", "ρ com decídua", "Genes"
+  ),
+  row.names = FALSE,
+  align = "llllrrrlrl"
+)
+```
+
+```{r}
+#| label: fig-kegg
+#| echo: false
+#| fig-cap: "Vias do KEGG da tabela anterior, que indica quais têm padj < 0,05."
+#| fig-width: 10
+#| fig-height: 9
+
+vias_fig <- vias
+vias_fig$rotulo <- abreviar(vias_fig$Description)
+vias_fig$modelo <- paste0(
+  vias_fig$modelo, ", lista ", tolower(vias_fig$criterio)
+)
+dotplot_ora(vias_fig)
+```
+
+#### Discussão das principais vias
+
+- **Vias dos DEGs, logo acima do corte.** *Neuroactive ligand-receptor interaction* e *Renin secretion* têm padj de 0,056 e não são significativas. As duas incluem *Adrb2*, um receptor de adrenalina, e *Edn2*, uma endotelina. Seriam coerentes com o tema do estresse, mas o contraste não compara estresse e controle, então não as interpretamos como resposta ao estresse.
+- ***Other glycan degradation*** **(UP, exploratória).** São enzimas que quebram açúcares ligados a proteínas, a maior parte nos lisossomos (*Hexa*, *Man2b1*, *Man2b2*, *Aga* e *Engase*). O resultado concorda com os termos lisossômicos da GO, mas não os confirma de forma independente, porque os genes são quase os mesmos. Os genes dessa via acompanham a decídua nos controles.
+- ***Proteoglycans in cancer*** **(UP, exploratória).** O nome não indica câncer na placenta. A via reúne genes de matriz, adesão e sinalização, como *Tgfb1*, *Itgb3*, *Sdc2*, *Wnt10a* e *Fzd2*. Esses processos fazem parte da remodelação do tecido materno e também combinam com amostras mais ricas em decídua.
+- **Sinalização *Wnt*.** Três DEGs UP pertencem à via (*Wnt10a*, *Fzd2* e *Sfrp5*), mas ela não é significativa após a correção para múltiplos testes. Voltamos a esse grupo na rede do STRING.
+- ***ABC transporters*** **(DOWN, exploratória, com ajuste).** Depende só de *Abca3* e *Abcc10*. Transportadores ABC ajudam a controlar o que passa entre mãe e feto, o que torna o tema interessante para DOHaD, mas dois genes são pouca evidência.
+- **Genes DOWN no modelo pareado.** Nenhuma via é significativa, embora a GO aponte transporte de aminoácidos. As duas bases organizam os genes de formas diferentes.
+
+O enriquecimento de uma via não mostra que ela esteja ativada ou inibida. Para isso, seria preciso medir proteínas, atividade enzimática ou metabólitos. Aqui, além disso, as vias mais fortes podem refletir a quantidade de decídua nas amostras dos machos.
+
+### Rede de associação entre proteínas: STRING
+
+```{r}
+#| label: string
+#| echo: false
+#| message: false
+#| warning: false
+
+# Uma linha por gene: o modelo pareado dá o log2FC e o padj; o modelo com ajuste
+# entra só para os genes que não são significativos no pareado
+nos <- rbind(mf_par[mf_par$sig_fdr, ], mf_aj[mf_aj$sig_fdr & !mf_par$sig_fdr, ])
+nos <- nos[, c("id", "gene", "cromossomo", "log2FC", "fdr", "modelo")]
+nos$modelo <- as.character(nos$modelo)
+nos$deg_oficial <- nos$id %in% unique(deg_mf$id[deg_mf$sig])
+nos$rho_decidua <- rho_ctrl[nos$id]
+
+# Só os genes codificadores de proteína
+tipo <- AnnotationDbi::select(
+  org.Mm.eg.db::org.Mm.eg.db,
+  keys = nos$id,
+  columns = "GENETYPE",
+  keytype = "ENSEMBL"
+)
+nos$tipo <- tipo$GENETYPE[match(nos$id, tipo$ENSEMBL)]
+nao_codificadores <- nos[!is.na(nos$tipo) & nos$tipo != "protein-coding", ]
+nos <- nos[!nos$id %in% nao_codificadores$id, ]
+genes_rede <- sort(nos$id)
+genes_deg  <- sort(nos$id[nos$deg_oficial])
+
+# A consulta fica salva; ela é refeita se a lista de genes mudar
+arquivos_string <- paste0(
+  "includes/string_",
+  c("proteinas", "arestas", "ppi"),
+  ".csv"
+)
+string_salvo <- all(file.exists(arquivos_string)) &&
+  setequal(read.csv(arquivos_string[1])$ensembl, genes_rede)
+if (!string_salvo) {
+  source("includes/string_rede.R")
+}
+proteinas <- read.csv(arquivos_string[1])
+arestas <- read.csv(arquivos_string[2])
+ppi <- read.csv(arquivos_string[3])
+
+nos$string_id <- proteinas$string_id[match(nos$id, proteinas$ensembl)]
+nos$nome_string <- proteinas$nome_string[match(nos$id, proteinas$ensembl)]
+fora_do_string <- nos[is.na(nos$string_id), ]
+nos <- nos[!is.na(nos$string_id), ]
+
+limiar_string <- 0.7
+gene_do_string <- function(x) nos$gene[match(x, nos$string_id)]
+arestas <- data.frame(
+  gene_a = gene_do_string(arestas$stringId_A),
+  gene_b = gene_do_string(arestas$stringId_B),
+  arestas
+)
+oficiais <- nos$gene[nos$deg_oficial]
+arestas$entre_degs <- arestas$gene_a %in% oficiais &
+  arestas$gene_b %in% oficiais
+alta <- arestas[arestas$score >= limiar_string, ]
+alta_deg <- alta[alta$entre_degs, ]
+
+# Arquivos para o Cytoscape: tabelas de nós e de arestas e as redes em GraphML
+nos_exporta <- nos[
+  ,
+  c(
+    "gene", "id", "string_id", "log2FC", "fdr", "modelo", "deg_oficial",
+    "rho_decidua"
+  )
+]
+names(nos_exporta) <- c(
+  "gene",
+  "ensembl",
+  "string_id",
+  "log2FC",
+  "padj",
+  "modelo_do_log2FC",
+  "deg_oficial",
+  "rho_decidua"
+)
+arestas_exporta <- arestas
+canais <- c(
+  "nscore", "fscore", "pscore", "ascore", "escore", "dscore", "tscore"
+)
+names(arestas_exporta)[match(canais, names(arestas))] <- c(
+  "vizinhanca", "fusao", "coocorrencia", "coexpressao", "experimentos",
+  "bases_curadas", "mineracao_de_texto"
+)
+arestas_exporta$confianca_alta <- arestas_exporta$score >= limiar_string
+write.csv(nos_exporta, "resultados/string_nos.csv", row.names = FALSE)
+write.csv(
+  arestas_exporta,
+  "resultados/string_arestas.csv",
+  row.names = FALSE,
+  na = ""
+)
+exportar_graphml <- function(n, arquivo) {
+  na_rede <- arestas_exporta$gene_a %in% n$gene &
+    arestas_exporta$gene_b %in% n$gene
+  a <- arestas_exporta[arestas_exporta$confianca_alta & na_rede, ]
+  # O GraphML não aceita valores ausentes; o score físico fica só na tabela
+  igraph::write_graph(
+    igraph::graph_from_data_frame(
+      a[, names(a) != "score_fisico"],
+      directed = FALSE,
+      vertices = n
+    ),
+    arquivo,
+    format = "graphml"
+  )
+}
+exportar_graphml(
+  nos_exporta[nos_exporta$deg_oficial, ],
+  "resultados/string_rede_degs.graphml"
+)
+exportar_graphml(nos_exporta, "resultados/string_rede_exploratoria.graphml")
+```
+
+Dos `r nrow(nos) + nrow(fora_do_string) + nrow(nao_codificadores)` genes com FDR \< 5% em pelo menos um dos modelos, `r nrow(nao_codificadores)` não são codificadores segundo o NCBI (`r italico(nao_codificadores$gene)`) e `r nrow(fora_do_string)` não têm proteína no STRING (`r italico(fora_do_string$gene)`). Os demais formam os nós das redes (@tbl-string-contagem). A consulta foi feita em `r format(as.Date(proteinas$consulta[1]), "%d/%m/%Y")`.
+
+```{r}
+#| label: tbl-string-contagem
+#| echo: false
+#| tbl-cap: >
+#|   Tamanho das redes do STRING. O número esperado e o p-valor são do teste do
+#|   próprio STRING, que compara a rede com genes sorteados do genoma.
+
+conectados <- function(a) length(unique(c(a$gene_a, a$gene_b)))
+contagem <- do.call(rbind, lapply(c("DEGs", "exploratoria"), function(g) {
+  do.call(rbind, lapply(c(0.7, 0.4), function(s) {
+    a <- arestas[
+      arestas$score >= s & (g == "exploratoria" | arestas$entre_degs),
+    ]
+    x <- ppi[ppi$rede == g & ppi$limiar == s, ]
+    data.frame(
+      if (g == "DEGs") "DEGs (principal)" else "FDR < 5% (exploratória)",
+      decimal(s, 1),
+      if (g == "DEGs") length(oficiais) else nrow(nos),
+      nrow(a),
+      conectados(a),
+      x$expected_number_of_edges,
+      cientifico(x$p_value)
+    )
+  }))
+}))
+knitr::kable(
+  contagem,
+  align = "lrrrrrr",
+  col.names = c(
+    "Rede", "Score mínimo", "Nós", "Arestas", "Nós com alguma aresta",
+    "Arestas esperadas", "p"
+  )
+)
+```
+
+**Rede dos DEGs.** Com score ≥ 0,7, são `r nrow(alta_deg)` arestas entre `r conectados(alta_deg)` dos `r length(oficiais)` DEGs (@fig-string e @tbl-string). Os outros `r length(oficiais) - conectados(alta_deg)` não têm nenhuma ligação de confiança alta com outro DEG.
+
+```{r}
+#| label: fig-string
+#| echo: false
+#| fig-cap: >
+#|   Rede dos DEGs no STRING. A cor mostra o log2FC (macho / fêmea), com a
+#|   escala limitada a ±2; a espessura, o score combinado. Linhas contínuas:
+#|   score ≥ 0,7. Linhas tracejadas: entre 0,4 e 0,7, só como contexto. DEGs sem
+#|   nenhuma aresta foram omitidos.
+#| fig-width: 10
+#| fig-height: 7.5
+
+# Mesma escala de cor e mesmo tema em todas as redes
+escala_log2fc <- scale_fill_gradient2(
+  low = BIOAIQ_ORANGE,
+  mid = "grey95",
+  high = BIOAIQ_PURPLE,
+  midpoint = 0,
+  limits = c(-2, 2),
+  oob = scales::squish,
+  breaks = -2:2,
+  labels = c("≤ -2", "-1", "0", "1", "≥ 2")
+)
+tema_rede <- theme_bioaiq() +
+  theme(
+    axis.title = element_blank(),
+    axis.text = element_blank(),
+    axis.ticks = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_blank(),
+    legend.position = "right"
+  )
+
+# Cada grupo de nós ligados ocupa uma célula de uma grade, para não se sobrepor
+# aos outros
+posicionar <- function(a, n, colunas) {
+  g <- igraph::graph_from_data_frame(
+    a[, c("gene_a", "gene_b")],
+    directed = FALSE,
+    vertices = n["gene"]
+  )
+  grupos <- igraph::decompose(g)
+  grupos <- grupos[
+    order(
+      -sapply(grupos, igraph::vcount),
+      sapply(grupos, function(h) min(igraph::V(h)$name))
+    )
+  ]
+  do.call(rbind, lapply(seq_along(grupos), function(k) {
+    h <- grupos[[k]]
+    xy <- if (igraph::vcount(h) == 1) {
+      matrix(0, 1, 2)
+    } else {
+      prcomp(igraph::layout_with_kk(h))$x
+    }
+    xy <- xy / max(abs(xy), 1e-9) * 0.36
+    data.frame(
+      gene = igraph::V(h)$name,
+      acima = xy[, 2] > 0.1,
+      x = xy[, 1] + (k - 1) %% colunas,
+      y = xy[, 2] - (k - 1) %/% colunas
+    )
+  }))
+}
+desenhar_rede <- function(a, n, colunas = 3) {
+  pos <- merge(n, posicionar(a, n, colunas))
+  pos$rotulo <- ifelse(grepl("^ENSMUSG", pos$gene), pos$nome_string, pos$gene)
+  de <- match(a$gene_a, pos$gene)
+  para <- match(a$gene_b, pos$gene)
+  linhas <- data.frame(
+    x = pos$x[de],
+    y = pos$y[de],
+    xf = pos$x[para],
+    yf = pos$y[para],
+    score = a$score,
+    tipo = ifelse(a$score >= limiar_string, "≥ 0,7", "0,4 a 0,7")
+  )
+  ggplot(pos, aes(x, y)) +
+    geom_segment(
+      data = linhas,
+      aes(xend = xf, yend = yf, linewidth = score, linetype = tipo),
+      colour = "grey60"
+    ) +
+    geom_point(aes(fill = log2FC), shape = 21, size = 9, colour = "grey30") +
+    geom_text(
+      aes(y = y + ifelse(acima, 0.11, -0.11), label = rotulo),
+      fontface = "italic",
+      size = 3.8
+    ) +
+    escala_log2fc +
+    scale_linewidth_continuous(
+      range = c(0.5, 3),
+      limits = c(0.4, 1),
+      breaks = c(0.4, 0.7, 1),
+      labels = function(v) decimal(v, 1)
+    ) +
+    scale_linetype_manual(
+      values = c("≥ 0,7" = "solid", "0,4 a 0,7" = "22"),
+      breaks = c("≥ 0,7", "0,4 a 0,7")
+    ) +
+    scale_x_continuous(expand = expansion(add = 0.25)) +
+    scale_y_continuous(expand = expansion(add = 0.2)) +
+    labs(fill = "log2FC", linewidth = "Score", linetype = "Confiança") +
+    guides(linetype = guide_legend(override.aes = list(linewidth = 1))) +
+    tema_rede
+}
+contexto_deg <- arestas[arestas$entre_degs, ]
+desenhar_rede(
+  contexto_deg,
+  nos[nos$gene %in% c(contexto_deg$gene_a, contexto_deg$gene_b), ]
+)
+```
+
+```{r}
+#| label: tbl-string
+#| echo: false
+#| tbl-cap: >
+#|   Interações entre DEGs com score ≥ 0,7 e os canais que as sustentam. A
+#|   coluna Rede física traz o score da rede física do STRING; o traço indica
+#|   que o par não está nela com score ≥ 0,4.
+
+sinal <- function(g) {
+  paste0("*", g, "* (", decimal(nos$log2FC[match(g, nos$gene)], 2), ")")
+}
+knitr::kable(
+  with(
+    alta_deg,
+    data.frame(
+      sinal(gene_a),
+      sinal(gene_b),
+      decimal(score, 2),
+      decimal(dscore, 2),
+      decimal(escore, 2),
+      decimal(tscore, 2),
+      decimal(ascore, 2),
+      ifelse(is.na(score_fisico), "–", decimal(score_fisico, 2))
+    )
+  ),
+  row.names = FALSE,
+  align = "llrrrrrr",
+  col.names = c(
+    "Gene A (log2FC)", "Gene B (log2FC)", "Score", "Bases curadas",
+    "Experimentos", "Texto", "Coexpressão", "Rede física"
+  )
+)
+```
+
+**Rede exploratória.** Com todos os genes de FDR \< 5%, são `r nrow(alta)` arestas entre `r conectados(alta)` dos `r nrow(nos)` genes (@fig-string-exploratoria). O número é maior do que o esperado para genes sorteados. Isso indica que os genes têm funções em comum, o que também acontece quando eles vêm de um mesmo tipo de tecido. Não é, portanto, uma prova de efeito do sexo.
+
+```{r}
+#| label: fig-string-exploratoria
+#| echo: false
+#| fig-cap: >
+#|   Rede exploratória do STRING, score ≥ 0,7: maior grupo de genes ligados
+#|   entre si. A cor mostra o log2FC, com a escala limitada a ±2, e a espessura,
+#|   o score. Contorno preto: DEGs.
+#| fig-width: 10
+#| fig-height: 9
+
+# Desenho livre, para redes com muitos nós. O rótulo dentro do nó é opcional
+desenhar_livre <- function(a, n, tamanho = 5, dentro = NULL) {
+  g <- igraph::graph_from_data_frame(
+    a[, c("gene_a", "gene_b")],
+    directed = FALSE,
+    vertices = n["gene"]
+  )
+  xy <- igraph::layout_components(g, layout = igraph::layout_with_kk)
+  pos <- merge(
+    data.frame(gene = igraph::V(g)$name, x = xy[, 1], y = xy[, 2]),
+    n
+  )
+  de <- match(a$gene_a, pos$gene)
+  para <- match(a$gene_b, pos$gene)
+  linhas <- data.frame(
+    x = pos$x[de],
+    y = pos$y[de],
+    xf = pos$x[para],
+    yf = pos$y[para],
+    score = a$score
+  )
+  figura <- ggplot(pos, aes(x, y)) +
+    geom_segment(
+      data = linhas,
+      aes(xend = xf, yend = yf, linewidth = score),
+      colour = "grey70"
+    ) +
+    geom_point(
+      aes(fill = log2FC, colour = deg_oficial),
+      shape = 21,
+      size = tamanho,
+      stroke = 1
+    ) +
+    ggrepel::geom_text_repel(
+      aes(label = gene),
+      size = 3.5,
+      fontface = "italic",
+      seed = seed_dohad,
+      max.overlaps = Inf,
+      box.padding = 0.45,
+      point.padding = 0.4,
+      point.size = tamanho,
+      min.segment.length = 0.3,
+      segment.colour = "grey60"
+    ) +
+    escala_log2fc +
+    scale_colour_manual(
+      values = c("TRUE" = "black", "FALSE" = "grey75"),
+      guide = "none"
+    ) +
+    scale_linewidth_continuous(
+      range = c(0.4, 1.8),
+      limits = c(0.7, 1),
+      breaks = c(0.7, 0.85, 1),
+      labels = function(v) decimal(v, 2)
+    ) +
+    labs(fill = "log2FC", linewidth = "Score") +
+    tema_rede
+  if (is.null(dentro)) figura else figura +
+    geom_text(aes(label = .data[[dentro]]), size = 3.2)
+}
+
+g_exp <- igraph::graph_from_data_frame(
+  alta[, c("gene_a", "gene_b")],
+  directed = FALSE
+)
+grupos_exp <- igraph::components(g_exp)
+maior <- names(which(grupos_exp$membership == which.max(grupos_exp$csize)))
+desenhar_livre(alta[alta$gene_a %in% maior, ], nos[nos$gene %in% maior, ])
+```
+
+#### Leitura das redes
+
+- **Um grupo da via *Wnt*.** *Wnt10a* (ligante), *Fzd2* (receptor) e *Sfrp5* (inibidor secretado) formam um triângulo, e os três estão mais expressos nos machos. Como o grupo reúne um ativador e um inibidor, não é possível dizer se a via está mais ou menos ativa.
+- ***Itgb7*** **e *Itgbl1*.** A ligação vem das bases curadas. *Itgbl1* codifica uma proteína parecida com uma integrina beta, e a aresta pode refletir essa semelhança, e não uma função conjunta.
+- **Genes com *imprinting*, na rede exploratória.** *Igf2*, *Cdkn1c*, *Mest*, *Dlk1*, *Plagl1* e *Dio3* aparecem ligados e são todos um pouco menos expressos nos machos. São genes em que só a cópia herdada de um dos pais é expressa, e vários participam de uma rede que controla o crescimento do embrião [@varrault2006]. É um tema muito próximo da DOHaD, mas a evidência é fraca: as diferenças são pequenas (\|log2FC\| \< 1), nenhum é DEG e nenhum tem FDR \< 5% no modelo com ajuste. Além disso, *Snrpn*, que também tem *imprinting* e faz parte do grupo, vai na direção oposta.
+
+**Associação não é interação física.** O score combinado reúne vários tipos de evidência, e uma aresta não demonstra que duas proteínas se ligam. A coluna Rede física da @tbl-string mostra os pares que o STRING também coloca em um mesmo complexo. Mesmo nesses, o apoio vem de bases curadas e de outros contextos, e não de um experimento na placenta. A rede também não confirma a GO e o KEGG de forma independente, porque parte do mesmo conhecimento.
+
+**Arquivos para o Cytoscape** [@shannon2003]**:** [nós](resultados/string_nos.csv), [arestas](resultados/string_arestas.csv) (todas com score ≥ 0,4, com as colunas `confianca_alta` e `entre_degs`), [rede dos DEGs](resultados/string_rede_degs.graphml) e [rede exploratória](resultados/string_rede_exploratoria.graphml) em GraphML, com score ≥ 0,7. Para repetir a aparência das figuras, mapeie `log2FC` na cor do nó e `score` na espessura da aresta.
+
+### Genes centrais da rede (hubs)
+
+```{r}
+#| label: hubs
+#| echo: false
+#| message: false
+#| warning: false
+
+grau <- function(a) {
+  as.vector(table(factor(c(a$gene_a, a$gene_b), levels = nos$gene)))
+}
+
+# Grau calculado no Cytoscape (NetworkAnalyzer) por includes/hubs_cytoscape.py
+cytoscape <- read.csv("includes/hubs_cytoscape.csv")
+grau_cytoscape <- function(rede) {
+  x <- cytoscape[cytoscape$rede == rede, ]
+  x$grau[match(nos$gene, x$gene)]
+}
+grau_deg_cy <- grau_cytoscape("DEGs")
+nos$grau_deg <- ifelse(nos$deg_oficial, grau_deg_cy, 0)
+nos$grau_exp <- grau_cytoscape("Exploratória")
+stopifnot(
+  "Rede mudou: rode includes/hubs_cytoscape.py de novo" =
+    identical(as.integer(nos$grau_deg), grau(alta_deg)) &&
+    identical(as.integer(nos$grau_exp), grau(alta))
+)
+nos$grau_deg_04  <- grau(arestas[arestas$entre_degs, ])
+nos$grau_exp_04  <- grau(arestas)
+
+# Até dez genes com pelo menos uma aresta. A ordem é o grau; o desempate é o
+# grau com score >= 0,4 e, depois, o menor padj. Os empates no grau ficam
+# indicados na tabela.
+escolher_hubs <- function(g, g04, n = 10) {
+  h <- data.frame(nos, grau = nos[[g]], grau_04 = nos[[g04]])
+  h <- h[h$grau > 0, ]
+  h$posicao <- rank(-h$grau, ties.method = "min")
+  h$empate <- as.vector(table(h$posicao)[as.character(h$posicao)])
+  head(h[order(-h$grau, -h$grau_04, h$fdr), ], n)
+}
+hubs_deg <- escolher_hubs("grau_deg", "grau_deg_04")
+hubs_exp <- escolher_hubs("grau_exp", "grau_exp_04")
+hubs <- rbind(
+  data.frame(rede = "DEGs", hubs_deg),
+  data.frame(rede = "Exploratória", hubs_exp)
+)
+
+# Termos e vias com padj < 0,05 e pelo menos dois genes que incluem cada hub
+enriquecidos <- function(tabela, gene) {
+  x <- tabela[
+    tabela$interpretavel & sapply(
+      strsplit(tabela$geneID, "/"),
+      function(g) gene %in% g
+    ),
+  ]
+  unique(x$Description[order(x$p.adjust)])
+}
+# As vias anotadas mais específicas, mesmo sem enriquecimento
+tamanho_via <- table(vias_genes$from)
+vias_anotadas <- function(id) {
+  v <- vias_genes$from[vias_genes$to %in% para_entrez(id)]
+  vias_nomes$to[match(v[order(tamanho_via[v])], vias_nomes$from)]
+}
+resumir <- function(x, n = 2) {
+  if (length(x) == 0) return("–")
+  paste0(
+    paste(head(x, n), collapse = "; "),
+    if (length(x) > n) paste0(" (+", length(x) - n, ")")
+  )
+}
+
+nos_exporta <- cbind(nos_exporta, nos[, c("grau_deg", "grau_exp")])
+write.csv(nos_exporta, "resultados/string_nos.csv", row.names = FALSE)
+write.csv(
+  hubs[
+    ,
+    c(
+      "rede", "posicao", "empate", "gene", "id", "grau", "grau_04", "log2FC",
+      "fdr", "modelo", "deg_oficial", "rho_decidua"
+    )
+  ],
+  "resultados/hubs.csv",
+  row.names = FALSE
+)
+```
+
+```{r}
+#| label: tbl-hubs
+#| echo: false
+#| tbl-cap: >
+#|   Genes com maior grau em cada rede do STRING (score ≥ 0,7), calculado no
+#|   Cytoscape. log2FC e padj são de machos vs. fêmeas no estresse, no modelo
+#|   pareado. ρ com decídua: correlação de Spearman nas 12 amostras controle.
+
+stopifnot(all(hubs$modelo == "Pareado"))
+knitr::kable(
+  with(
+    hubs,
+    data.frame(
+      rede,
+      paste0(
+        posicao,
+        "º",
+        ifelse(empate > 1, paste0(" (empate de ", empate, ")"), "")
+      ),
+      paste0("*", gene, "*"),
+      grau,
+      grau_04,
+      decimal(log2FC, 2),
+      cientifico(fdr),
+      ifelse(deg_oficial, "Sim", "Não"),
+      decimal(rho_decidua, 2)
+    )
+  ),
+  row.names = FALSE,
+  align = "lllrrrrlr",
+  col.names = c(
+    "Rede", "Posição", "Gene", "Grau", "Grau (score ≥ 0,4)", "log2FC", "padj",
+    "DEG", "ρ com decídua"
+  )
+)
+```
+
+O grau vem do Cytoscape `r cytoscape$cytoscape[1]`, com o NetworkAnalyzer `r cytoscape$networkanalyzer[1]`, e é igual à contagem de arestas no R em todos os nós das duas redes.
+
+**A rede dos DEGs não tem um hub de fato.** Só `r nrow(hubs_deg)` genes têm alguma aresta (@tbl-hubs), e o maior grau é `r max(hubs_deg$grau)`, com `r sum(hubs_deg$grau == max(hubs_deg$grau))` genes empatados: `r italico(hubs_deg$gene[hubs_deg$grau == max(hubs_deg$grau)])`.
+
+**Na rede exploratória**, *`r hubs_exp$gene[1]`* fica em primeiro, com `r hubs_exp$grau[1]` arestas. O décimo lugar cai em um empate de `r tail(hubs_exp$empate, 1)` genes com grau `r tail(hubs_exp$grau, 1)`. Para não passar de dez, escolhemos os que têm mais arestas com score ≥ 0,4.
+
+```{r}
+#| label: fig-hubs
+#| echo: false
+#| fig-cap: >
+#|   Sub-rede dos dez hubs da rede exploratória e dos hubs da rede dos DEGs, com
+#|   score ≥ 0,7. A cor mostra o log2FC, com a escala limitada a ±2; a
+#|   espessura, o score. O número dentro do nó é o grau na rede exploratória.
+#|   Contorno preto: DEGs. Os genes soltos se ligam a outros que não são hubs.
+#| fig-width: 10
+#| fig-height: 6.5
+
+genes_hub <- unique(hubs$gene)
+desenhar_livre(
+  alta[alta$gene_a %in% genes_hub & alta$gene_b %in% genes_hub, ],
+  nos[nos$gene %in% genes_hub, ],
+  tamanho = 8,
+  dentro = "grau_exp"
+)
+```
+
+```{r}
+#| label: tbl-hubs-funcao
+#| echo: false
+#| tbl-cap: >
+#|   Função e anotação dos hubs. Os termos GO e as vias enriquecidas têm padj <
+#|   0,05 e pelo menos dois genes, e vêm todos da lista exploratória. As vias
+#|   anotadas são as mais específicas do KEGG que contêm o gene, com ou sem
+#|   enriquecimento. O número entre parênteses conta os demais.
+
+funcao <- c(
+  Wnt10a = "Ligante da via Wnt",
+  Fzd2 = "Receptor da via Wnt",
+  Sfrp5 = "Proteína secretada que modula a via Wnt",
+  Itgb7 = "Integrina beta 7: adesão de leucócitos",
+  Itgbl1 = "Proteína secretada parecida com integrinas beta",
+  Cdh1 = "E-caderina: adesão entre células epiteliais, como as do trofoblasto",
+  Igf2 = "Fator de crescimento do feto e da placenta, com imprinting",
+  Tgfb1 = "Fator de crescimento TGF-β1: matriz extracelular e resposta imune",
+  Dhcr24 = "Redutase da síntese de colesterol",
+  Fgfr1 = "Receptor de fatores de crescimento de fibroblastos",
+  Fth1 = "Cadeia pesada da ferritina: reserva de ferro",
+  Ggt1 = "Gama-glutamiltransferase: metabolismo da glutationa",
+  Itgb3 = "Integrina beta 3: adesão celular",
+  Itgb5 = "Integrina beta 5: adesão celular",
+  Mest = "Gene com imprinting, ligado ao crescimento do embrião"
+)
+unicos <- hubs[!duplicated(hubs$gene), ]
+stopifnot(all(unicos$gene %in% names(funcao)))
+knitr::kable(
+  data.frame(paste0("*", unicos$gene, "*"), funcao[unicos$gene],
+             sapply(unicos$gene, function(g) resumir(enriquecidos(ora_go, g))),
+             sapply(
+               unicos$gene,
+               function(g) resumir(enriquecidos(ora_kegg, g))
+             ),
+             sapply(unicos$id, function(i) resumir(vias_anotadas(i)))),
+  row.names = FALSE,
+  col.names = c(
+    "Gene", "Função", "Termos GO enriquecidos", "Vias KEGG enriquecidas",
+    "Vias KEGG anotadas"
+  )
+)
+```
+
+#### Interpretação biológica
+
+- **Via *Wnt* (*Wnt10a*, *Fzd2* e *Sfrp5*, DEGs mais expressos nos machos).** Essa via participa da implantação, da decidualização e da diferenciação da placenta [@sonderegger2010]. É o grupo mais coerente entre os DEGs. Como a decidualização é um processo materno, a diferença pode vir do tecido da mãe, e não do feto. *Fzd2* e *Sfrp5* acompanham a decídua nos controles, mas *Wnt10a*, pouco expresso, não (@tbl-hubs).
+- ***Igf2*** **e *Mest* (menos expressos nos machos).** Camundongos sem a forma placentária de *Igf2* têm placenta e feto menores [@constancia2002]. Aqui, a diferença é pequena (log2FC de `r decimal(nos$log2FC[nos$gene == "Igf2"], 2)` em *Igf2*, ou cerca de `r round(100 * (1 - 2^nos$log2FC[nos$gene == "Igf2"]))`% a menos) e não aparece no modelo com ajuste.
+- ***Cdh1*** **(menos expresso nos machos).** É o único hub com FDR \< 5% nos dois modelos e na mesma direção, mas também com efeito pequeno (log2FC de `r decimal(nos$log2FC[nos$gene == "Cdh1"], 2)`). A E-caderina é típica de células epiteliais, então o resultado também pode indicar uma proporção menor de trofoblasto.
+- **Integrinas e *Tgfb1* (mais expressos nos machos).** Participam da adesão à matriz extracelular, o mesmo tema dos termos GO dos genes UP.
+
+**O que o grau não mostra.** O grau conta associações já conhecidas entre proteínas, e genes muito estudados, como *Tgfb1* e *Cdh1*, tendem a ter mais arestas. Centralidade não comprova função causal. A coluna com a correlação com a decídua lembra que parte destes genes pode refletir a composição das amostras.
+
+### MicroRNAs que podem regular os genes
+
+```{r}
+#| label: mirna
+#| echo: false
+#| message: false
+#| warning: false
+
+genes_sel <- nos[nos$gene %in% hubs$gene | nos$id %in% mf_aj$id[mf_aj$sig], ]
+genes_sel$rotulo <- ifelse(
+  grepl("^ENSMUSG", genes_sel$gene),
+  genes_sel$nome_string,
+  genes_sel$gene
+)
+genes_mirna <- genes_sel$id
+simbolo_mirna <- setNames(genes_sel$rotulo, genes_sel$id)
+limiar_context <- -0.2
+limiar_mirdb <- 80
+
+# A consulta fica salva; ela é refeita se a lista de genes mudar
+arquivos_mirna <- paste0(
+  "includes/mirna_",
+  c("genes", "previstos", "evidencia", "bases"),
+  ".csv"
+)
+mirna_salvos <- all(file.exists(arquivos_mirna)) &&
+  setequal(read.csv(arquivos_mirna[1])$ensembl, genes_mirna)
+if (!mirna_salvos) {
+  source("includes/mirna.R")
+}
+previstos <- read.csv(arquivos_mirna[2])
+evidencia <- read.csv(arquivos_mirna[3])
+bases_mirna <- read.csv(arquivos_mirna[4])
+
+previstos$dois_algoritmos <- !is.na(previstos$score_mirdb) &
+  previstos$score_mirdb >= limiar_mirdb
+previstos$candidato <- previstos$sitio_conservado | previstos$dois_algoritmos
+
+# Um registro por par, com a previsão e a evidência lado a lado
+pares <- merge(
+  previstos,
+  evidencia,
+  by = c("mature_mirna_id", "gene", "target_ensembl"),
+  all = TRUE
+)
+pares$candidato <- pares$candidato %in% TRUE
+pares$prevista <- !is.na(pares$context_targetscan)
+pares$testada <- !is.na(pares$experiment)
+pares$origem <- ifelse(
+  pares$testada & pares$prevista,
+  "Previsão e evidência prévia",
+  ifelse(pares$testada, "Só evidência prévia", "Só previsão")
+)
+pares$mirna <- sub("^mmu-", "", pares$mature_mirna_id)
+
+# Ensaio direto: repórter, western blot, northern blot ou qPCR. O resto é de
+# larga escala
+pares$direto <- pares$testada & grepl(
+  "Luciferase|Western|Northern|qRT-PCR",
+  pares$experiment
+)
+# Conferência dos ensaios diretos no resumo de cada artigo (PubMed)
+conferencia <- read.csv("includes/mirna_conferencia.csv")
+i <- match(
+  paste(pares$mirna, pares$gene),
+  paste(conferencia$mirna, conferencia$gene)
+)
+pares$material <- conferencia$material[i]
+pares$conferencia <- conferencia$conferencia[i]
+pares$confirmado <- conferencia$confirmado[i] %in% TRUE
+stopifnot(
+  "Ensaio direto sem conferência" = !anyNA(pares$conferencia[pares$direto])
+)
+
+# MicroRNAs da mesma família têm a mesma região seed e, por isso, os mesmos
+# alvos previstos
+familias <- c(
+  "let-7/miR-98" = "^(let-7[a-k]-5p|let-7k|miR-98-5p)$",
+  "miR-17/20/93/106" = "^miR-(17|20a|20b|93|106a|106b)-5p$",
+  "miR-125/351" = "^miR-(125a|125b|351)-5p$",
+  "miR-130/301" = "^miR-(130a|130b|301a|301b)-3p$",
+  "miR-133" = "^miR-133(a-3p|b-3p|c)$",
+  "miR-29" = "^miR-29[abc]-3p$",
+  "miR-148/152" = "^miR-(148a|148b|152)-3p$",
+  "miR-200bc/429" = "^miR-(200b|200c|429)-3p$",
+  "miR-141/200a" = "^miR-(141|200a)-3p$",
+  "miR-34/449" = "^miR-(34a-5p|34b-5p|34c-5p|449a-5p|449b|449c-5p)$",
+  "miR-15/16/195" = "^miR-(15a-5p|15b-5p|16-5p|195a-5p|195b|322-5p|497a-5p)$",
+  "miR-101" = "^miR-101(a|b)-3p$",
+  "miR-23" = "^miR-23[ab]-3p$",
+  "miR-30/384" = "^miR-(30[a-e]-5p|384-5p)$",
+  "miR-145" = "^miR-145(a-5p|b)$",
+  "miR-3473be" = "^miR-3473[be]$",
+  "miR-466" = "^miR-466[a-p](-5p)?$"
+)
+pares$familia <- pares$mirna
+for (f in names(familias)) pares$familia[grepl(familias[[f]], pares$mirna)] <- f
+
+pares <- pares[
+  order(
+    pares$gene,
+    !pares$sitio_conservado %in% TRUE,
+    pares$context_targetscan
+  ),
+]
+saida <- pares[pares$candidato | pares$testada, ]
+write.csv(
+  saida[
+    ,
+    c(
+      "mature_mirna_id", "familia", "gene", "target_ensembl",
+      "context_targetscan", "sitio_conservado", "score_mirdb", "candidato",
+      "experiment", "support_type", "pubmed_id", "origem", "conferencia"
+    )
+  ],
+  "resultados/mirna_pares.csv",
+  row.names = FALSE,
+  na = ""
+)
+
+# Uma linha por família e gene, com o melhor score
+por_familia <- do.call(rbind, lapply(
+  split(saida, list(saida$gene, saida$familia), drop = TRUE),
+  function(x) {
+    melhor <- function(v, f) if (all(is.na(v))) NA else f(v, na.rm = TRUE)
+    data.frame(
+      gene = x$gene[1],
+      familia = x$familia[1],
+      n = nrow(x),
+      context = melhor(x$context_targetscan, min),
+      conservado = any(x$sitio_conservado %in% TRUE),
+      mirdb = melhor(x$score_mirdb, max),
+      candidato = any(x$candidato),
+      testada = any(x$testada),
+      confirmado = any(x$confirmado),
+      prevista = any(x$prevista)
+    )
+  }
+))
+por_familia$origem <- ifelse(
+  por_familia$testada & por_familia$prevista,
+  "Previsão e evidência prévia",
+  ifelse(por_familia$testada, "Só evidência prévia", "Só previsão")
+)
+por_familia <- por_familia[
+  order(por_familia$gene, !por_familia$conservado, por_familia$context),
+]
+principais <- do.call(
+  rbind,
+  lapply(
+    split(por_familia, por_familia$gene),
+    function(x) head(x[x$candidato, ], 3)
+  )
+)
+sem_candidato <- setdiff(genes_sel$rotulo, pares$gene[pares$candidato])
+```
+
+A consulta, feita em `r format(as.Date(bases_mirna$consulta[1]), "%d/%m/%Y")`, incluiu `r nrow(genes_sel)` genes. São `r sum(pares$candidato)` pares candidatos, e `r length(sem_candidato)` desses genes não têm nenhum (`r italico(sem_candidato)`). A @tbl-mirna traz os principais, e a lista completa está em [CSV](resultados/mirna_pares.csv).
+
+```{r}
+#| label: tbl-mirna
+#| echo: false
+#| tbl-cap: >
+#|   Previsões: até três famílias de microRNA por gene, primeiro as de sítio
+#|   conservado e depois as de menor score. O número entre parênteses é o de
+#|   microRNAs da família previstos para o gene. O traço no miRDB indica que ele
+#|   não prevê o par.
+
+knitr::kable(
+  with(
+    principais,
+    data.frame(
+      paste0("*", gene, "*"),
+      decimal(genes_sel$log2FC[match(gene, genes_sel$rotulo)], 2),
+      paste0(familia, ifelse(n > 1, paste0(" (", n, ")"), "")),
+      decimal(context, 2),
+      ifelse(conservado, "Sim", "Não"),
+      ifelse(is.na(mirdb), "–", decimal(mirdb, 0)),
+      ifelse(
+        confirmado,
+        "Ensaio direto",
+        ifelse(testada, "Larga escala", "Nenhuma")
+      )
+    )
+  ),
+  row.names = FALSE,
+  align = "lrlrlrl",
+  col.names = c(
+    "Gene", "log2FC do gene", "MicroRNA ou família", "Score TargetScan",
+    "Sítio conservado", "Score miRDB", "Evidência no miRTarBase"
+  )
+)
+```
+
+**Evidência prévia.** O miRTarBase traz `r sum(pares$testada)` pares para estes genes. A maioria, `r sum(pares$testada & !pares$direto)`, vem só de métodos em larga escala, e a lista está no CSV. Os `r sum(pares$direto)` com ensaio direto estão na @tbl-mirna-evidencia, junto com a nossa conferência.
+
+```{r}
+#| label: tbl-mirna-evidencia
+#| echo: false
+#| tbl-cap: >
+#|   Pares com ensaio direto registrado no miRTarBase, todos anotados como de
+#|   camundongo, e o que encontramos no resumo de cada artigo (PubMed).
+
+diretos <- pares[pares$direto, ]
+diretos <- diretos[order(!diretos$confirmado, diretos$gene, diretos$mirna), ]
+knitr::kable(
+  with(
+    diretos,
+    data.frame(
+      paste0("*", gene, "*"),
+      mirna,
+      material,
+      conferencia,
+      ifelse(confirmado, "Sim", "Não"),
+      paste0(
+        "[",
+        pubmed_id,
+        "](https://pubmed.ncbi.nlm.nih.gov/",
+        pubmed_id,
+        "/)"
+      )
+    )
+  ),
+  row.names = FALSE,
+  align = "llllll",
+  col.names = c(
+    "Gene", "MicroRNA", "Material", "Conferência", "Apoia o par", "PubMed"
+  )
+)
+```
+
+Só `r sum(diretos$confirmado)` dos `r nrow(diretos)` pares são apoiados pelo resumo do artigo citado. A @fig-mirna reúne esses pares e as previsões principais.
+
+```{r}
+#| label: fig-mirna
+#| echo: false
+#| fig-cap: >
+#|   Rede microRNA–mRNA. Círculos: genes, com a cor do log2FC (escala limitada a
+#|   ±2). Quadrados: microRNAs ou famílias. Entram até três famílias previstas
+#|   por gene, os pares com ensaio direto confirmado na conferência e os de
+#|   larga escala que coincidem com uma previsão.
+#| fig-width: 12
+#| fig-height: 13
+
+ligacoes <- unique(
+  rbind(
+    principais,
+    por_familia[
+      por_familia$confirmado | (por_familia$testada & por_familia$candidato),
+    ]
+  )
+)
+ligacoes$origem <- ifelse(
+  ligacoes$confirmado,
+  "Ensaio direto",
+  ifelse(ligacoes$testada, "Previsão e larga escala", "Só previsão")
+)
+# Um nó de microRNA por gene evita linhas cruzadas; o nome se repete quando há
+# mais de um alvo
+ligacoes$gene_a <- ligacoes$gene
+ligacoes$gene_b <- paste(ligacoes$familia, ligacoes$gene, sep = "@")
+n_mirna <- data.frame(gene = unique(c(ligacoes$gene_a, ligacoes$gene_b)))
+pos <- posicionar(ligacoes, n_mirna, 4)
+pos$mirna <- grepl("@", pos$gene)
+pos$rotulo <- sub("@.*", "", pos$gene)
+pos$log2FC <- genes_sel$log2FC[match(pos$gene, genes_sel$rotulo)]
+de <- match(ligacoes$gene_a, pos$gene)
+para <- match(ligacoes$gene_b, pos$gene)
+linhas <- data.frame(
+  x = pos$x[de],
+  y = pos$y[de],
+  xf = pos$x[para],
+  yf = pos$y[para],
+  origem = ligacoes$origem
+)
+origens <- c("Só previsão", "Previsão e larga escala", "Ensaio direto")
+ggplot(pos, aes(x, y)) +
+  geom_segment(
+    data = linhas,
+    aes(xend = xf, yend = yf, colour = origem, linetype = origem),
+    linewidth = 1
+  ) +
+  geom_point(
+    data = pos[pos$mirna, ],
+    shape = 22,
+    size = 4,
+    fill = "grey85",
+    colour = "grey30"
+  ) +
+  geom_point(
+    data = pos[!pos$mirna, ],
+    aes(fill = log2FC),
+    shape = 21,
+    size = 9,
+    colour = "grey30"
+  ) +
+  geom_text(
+    data = pos[pos$mirna, ],
+    aes(y = y + ifelse(acima, 0.06, -0.06), label = rotulo),
+    size = 3.1
+  ) +
+  geom_label(
+    data = pos[!pos$mirna, ],
+    aes(y = y - 0.1, label = rotulo),
+    size = 3.8,
+    fontface = "bold.italic",
+    fill = "white",
+    alpha = 0.85,
+    border.colour = NA
+  ) +
+  scale_colour_manual(
+    values = setNames(c("grey60", BIOAIQ_GREEN, BIOAIQ_BLUE), origens),
+    breaks = origens
+  ) +
+  scale_linetype_manual(
+    values = setNames(c("22", "solid", "solid"), origens),
+    breaks = origens
+  ) +
+  escala_log2fc +
+  scale_x_continuous(expand = expansion(add = 0.2)) +
+  scale_y_continuous(expand = expansion(add = 0.2)) +
+  labs(colour = "Origem", linetype = "Origem", fill = "log2FC") +
+  tema_rede +
+  theme(legend.position = "bottom", legend.box = "vertical")
+```
+
+#### Principais candidatos
+
+- **miR-141/200a e *Igf2*: o candidato com melhor apoio.** Os dois microRNAs reduzem a atividade de um repórter com a região 3' UTR de *Igf2* e a expressão de IGF2 em células-tronco do trofoblasto de camundongo. Durante o desenvolvimento da placenta, a expressão deles varia no sentido oposto ao de IGF2 [@saha2015]. É a mesma espécie e o mesmo tecido deste estudo. O par, porém, não atingiu o nosso corte de previsão, e *Igf2* não é DEG.
+- **miR-125b e *Igf2*.** *Igf2* é um alvo direto do miR-125b, mas em células musculares [@ge2011].
+- **miR-145 e *Mest*: a previsão com melhor acordo.** O sítio é conservado, e o miRDB também prevê o par, com score de `r decimal(max(pares$score_mirdb[pares$gene == "Mest" & pares$familia == "miR-145"], na.rm = TRUE), 0)`. Não há teste registrado no miRTarBase.
+- **miR-582-5p e *Fzd2*.** É a previsão conservada de melhor score entre os genes da via *Wnt*, mas o miRDB fica um pouco abaixo do nosso corte.
+- **let-7/miR-98 e *Abcc10*.** *Abcc10* é DEG no modelo com ajuste. O sítio é conservado para toda a família, e o miRDB também fica abaixo do corte.
+- **miR-224 e *Fth1*.** O par foi testado no coração de camundongos com insuficiência cardíaca [@zheng2021], um contexto distante da placenta.
+
+**Por que conferimos os artigos.** Alguns registros do miRTarBase não sustentam o par indicado: um cita um artigo retratado, outro, um estudo de colza, e dois tratam de outro gene da via do TGF-β. Sem a conferência, *Tgfb1* pareceria o gene com mais evidência experimental, e nenhum dos seus pares se confirmou na leitura dos resumos.
+
+**O que estes resultados não mostram.** A previsão indica que o microRNA pode se ligar ao mRNA, e boa parte das previsões não se confirma em experimentos. Os dados são de RNA-Seq convencional e não medem microRNAs. Não sabemos, portanto, se eles estão presentes nestas placentas, se diferem entre machos e fêmeas ou se explicam a diferença de expressão dos genes. Para isso, seria preciso medir os microRNAs nas mesmas amostras, por exemplo, por *small RNA-Seq*. Além disso, vários dos genes de partida são exploratórios e podem refletir a composição do tecido.
+
 ## Session information
+
+```{r}
+#| label: numeros-resumo
+#| echo: false
+
+# Números do relatório que o resumo expandido (resumo.qmd) usa e não consegue
+# recalcular a partir das tabelas de resultados/.
+numeros <- c(
+  genes_no_arquivo       = milhar(nrow(counts)),
+  genes_testados         = milhar(nrow(contagens_deg)),
+  variancia_pc1_pc2      = format(round(sum(variancia[1:2]))),
+  ninhadas_macho_decidua = format(sum(dif_decidua > 0)),
+  pct_degs_decidua       = format(pct_decidua(ids_mf)),
+  pct_genes_decidua      = format(pct_decidua(rownames(contagens_deg))),
+  degs_sem_r7r8          = format(sum(sem_r7r8$sig)),
+  fdr_nos_dois_modelos   = format(length(fdr_dois)),
+  trocas_acima_pareado   = trocas_acima("Pareado"),
+  trocas_acima_ajuste    = trocas_acima("Pareado com ajuste"),
+  maior_troca_degs       = format(maior_troca$genes),
+  maior_troca_ninhada    = maior_troca$ninhadas,
+  versao_org_mm          = versao_org,
+  data_go                = data_go,
+  data_kegg              = data_kegg
+)
+write.csv(data.frame(chave = names(numeros), valor = unname(numeros)),
+          "resultados/numeros.csv", row.names = FALSE)
+```
 
 ```{r}
 #| label: session-info
 sessionInfo()
 ```
+
+## Acknowledgements
+
+Todos os recursos tecnológicos empregados na elaboração deste projeto foram gentilmente cedidos pela [BioAIQ LTDA](https://bioaiq.com/).
 
 ## References
 

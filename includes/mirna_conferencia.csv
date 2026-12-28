@@ -1,0 +1,12 @@
+mirna,gene,material,conferencia,confirmado
+miR-141-3p,Igf2,placenta e células-tronco do trofoblasto,Repórter e redução de IGF2 no trofoblasto,TRUE
+miR-200a-3p,Igf2,placenta e células-tronco do trofoblasto,Repórter e redução de IGF2 no trofoblasto,TRUE
+miR-125b-5p,Igf2,músculo,IGF-II é alvo direto na formação do músculo,TRUE
+miR-224-5p,Fth1,coração,"Sítio na região 3 UTR de Fth1, em insuficiência cardíaca",TRUE
+miR-122-5p,Igf2,fígado,O próprio miRTarBase registra como não funcional,FALSE
+miR-615-5p,Igf2,"fígado da prole, dieta materna hipercalórica",O resumo não cita Igf2 como alvo testado,FALSE
+miR-124-5p,Cdh1,"fígado da prole, dieta materna hipercalórica",O resumo não cita Cdh1 como alvo testado,FALSE
+miR-29b-2-5p,Tgfb1,coração,Artigo retratado,FALSE
+miR-130b-3p,Tgfb1,rim,"O alvo descrito é o receptor Tgfbr1, e não Tgfb1",FALSE
+miR-181b-5p,Tgfb1,aorta,"O alvo descrito é Tgfbi, e não Tgfb1",FALSE
+let-7a-5p,Tgfb1,nenhum,O PubMed indicado é de um estudo de colza,FALSE

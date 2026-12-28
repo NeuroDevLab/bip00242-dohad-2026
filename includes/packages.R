@@ -8,6 +8,7 @@ lapply(
   c(
     "BiocManager",
     "ggplot2",
+    "igraph",
     "msigdbr",
     "remotes"
   ),
@@ -34,10 +35,12 @@ library(bioaiq)
 lapply(
   c(
     "GEOquery",
-    "DESeq2", 
+    "DESeq2",
     "edgeR",
     "EnhancedVolcano",
-    "org.Mm.eg.db"
+    "org.Mm.eg.db",
+    "clusterProfiler",
+    "multiMiR"
   ),
   FUN = function(x) {
     if (!require(x, character.only = TRUE)) {
@@ -48,5 +51,5 @@ lapply(
 )
 
 
-# Sem essa definição, tudo pára! :-D 
+# Sem essa definição, tudo pára! :-D
 theme_set(theme_bioaiq())

@@ -1,0 +1,63 @@
+"troca","modelo","ninhadas_trocadas","genes","genes_so_fdr"
+2,"Pareado","R3",0,3
+3,"Pareado","R6",3,11
+4,"Pareado","R3 R6",0,1
+5,"Pareado","R7",0,3
+6,"Pareado","R3 R7",0,0
+7,"Pareado","R6 R7",0,2
+8,"Pareado","R3 R6 R7",0,0
+9,"Pareado","R8",0,0
+10,"Pareado","R3 R8",0,0
+11,"Pareado","R6 R8",0,0
+12,"Pareado","R3 R6 R8",2,5
+13,"Pareado","R7 R8",0,0
+14,"Pareado","R3 R7 R8",0,0
+15,"Pareado","R6 R7 R8",0,1
+16,"Pareado","R3 R6 R7 R8",0,0
+17,"Pareado","R9",83,504
+18,"Pareado","R3 R9",0,0
+19,"Pareado","R6 R9",4,37
+20,"Pareado","R3 R6 R9",8,8
+21,"Pareado","R7 R9",1,1
+22,"Pareado","R3 R7 R9",0,0
+23,"Pareado","R6 R7 R9",2,4
+24,"Pareado","R3 R6 R7 R9",0,1
+25,"Pareado","R8 R9",0,0
+26,"Pareado","R3 R8 R9",2,2
+27,"Pareado","R6 R8 R9",0,0
+28,"Pareado","R3 R6 R8 R9",3,5
+29,"Pareado","R7 R8 R9",1,4
+30,"Pareado","R3 R7 R8 R9",1,3
+31,"Pareado","R6 R7 R8 R9",2,14
+32,"Pareado","R3 R6 R7 R8 R9",1,7
+2,"Pareado com ajuste","R3",7,10
+3,"Pareado com ajuste","R6",0,0
+4,"Pareado com ajuste","R3 R6",2,2
+5,"Pareado com ajuste","R7",0,24
+6,"Pareado com ajuste","R3 R7",2,10
+7,"Pareado com ajuste","R6 R7",6,18
+8,"Pareado com ajuste","R3 R6 R7",1,1
+9,"Pareado com ajuste","R8",5,16
+10,"Pareado com ajuste","R3 R8",6,13
+11,"Pareado com ajuste","R6 R8",1,3
+12,"Pareado com ajuste","R3 R6 R8",7,15
+13,"Pareado com ajuste","R7 R8",0,10
+14,"Pareado com ajuste","R3 R7 R8",4,12
+15,"Pareado com ajuste","R6 R7 R8",4,13
+16,"Pareado com ajuste","R3 R6 R7 R8",0,0
+17,"Pareado com ajuste","R9",0,0
+18,"Pareado com ajuste","R3 R9",2,6
+19,"Pareado com ajuste","R6 R9",2,6
+20,"Pareado com ajuste","R3 R6 R9",3,10
+21,"Pareado com ajuste","R7 R9",0,19
+22,"Pareado com ajuste","R3 R7 R9",0,1
+23,"Pareado com ajuste","R6 R7 R9",3,20
+24,"Pareado com ajuste","R3 R6 R7 R9",3,11
+25,"Pareado com ajuste","R8 R9",4,6
+26,"Pareado com ajuste","R3 R8 R9",11,22
+27,"Pareado com ajuste","R6 R8 R9",4,7
+28,"Pareado com ajuste","R3 R6 R8 R9",20,38
+29,"Pareado com ajuste","R7 R8 R9",1,4
+30,"Pareado com ajuste","R3 R7 R8 R9",2,2
+31,"Pareado com ajuste","R6 R7 R8 R9",3,6
+32,"Pareado com ajuste","R3 R6 R7 R8 R9",4,6
