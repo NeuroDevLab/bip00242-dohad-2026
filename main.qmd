@@ -382,10 +382,12 @@ O DESeq2 recebe as contagens brutas e faz a normalização internamente. Um gene
 
 ### Enriquecimento funcional
 
-**Listas de genes.** Usamos duas listas em cada contraste e modelo, sempre com UP e DOWN separados:
+**Listas de genes.** As etapas de enriquecimento, rede e microRNAs usam o contraste principal, machos vs. fêmeas no estresse. Usamos duas listas em cada modelo, sempre com UP e DOWN separados:
 
 - **Oficial:** os DEGs, com FDR \< 5% e \|log2FC\| ≥ 1.
-- **Exploratória:** todos os genes com FDR \< 5%, sem o corte de log2FC. As listas oficiais têm no máximo quatro genes, pouco para um teste de enriquecimento. Os genes desta lista não são chamados de DEGs, e os resultados servem só para levantar hipóteses.
+- **Exploratória:** todos os genes com FDR \< 5%, sem o corte de log2FC. Os genes desta lista não são chamados de DEGs, e os resultados servem só para levantar hipóteses.
+
+**Composição do tecido.** Como parte dos DEGs acompanha a decídua, informamos também a correlação dos genes de cada termo com o escore de decídua. Ela é calculada só nas amostras controle, que não participam do contraste.
 
 **Super-representação (ORA).** Testamos os termos da *Gene Ontology* (GO) [@ashburner2000] com o clusterProfiler [@wu2021], nos domínios Processo Biológico (BP), Função Molecular (MF) e Componente Celular (CC). O universo contém os genes que receberam FDR no contraste e que têm identificador Entrez no `org.Mm.eg.db`, e não o genoma inteiro. O ajuste de Benjamini-Hochberg é feito dentro de cada domínio, e só entram termos com 10 a 500 genes no universo.
 
@@ -1321,44 +1323,53 @@ versao_org <- as.character(packageVersion("org.Mm.eg.db"))
 meta_org <- AnnotationDbi::metadata(org.Mm.eg.db::org.Mm.eg.db)
 data_go <- meta_org$value[meta_org$name == "GOSOURCEDATE"]
 
-# Uma linha por lista: contraste x modelo x critério x direção
-listas <- expand.grid(direcao = c("UP", "DOWN"), criterio = c("Oficial", "Exploratória"),
-                      modelo = names(modelos), contraste = names(sexos), stringsAsFactors = FALSE)
+# Uma linha por lista: modelo x critério x direção
+criterios <- c("Oficial", "Exploratória")
+listas <- expand.grid(direcao = c("UP", "DOWN"), criterio = criterios, modelo = names(modelos_sexo), stringsAsFactors = FALSE)
 genes_lista <- lapply(seq_len(nrow(listas)), function(i) {
-  l <- listas[i, ]
-  x <- subset(deg, contraste == l$contraste & modelo == l$modelo)
-  passou <- if (l$criterio == "Oficial") x$sig else x$sig_fdr
-  x$id[passou & (x$log2FC > 0) == (l$direcao == "UP")]
+  x <- subset(deg_mf, modelo == listas$modelo[i])
+  passou <- if (listas$criterio[i] == "Oficial") x$sig else x$sig_fdr
+  x$id[passou & (x$log2FC > 0) == (listas$direcao[i] == "UP")]
 })
 # Universo: genes que receberam FDR, ou seja, que poderiam entrar na lista
-universo <- function(ct, m) para_entrez(deg$id[deg$contraste == ct & deg$modelo == m & !is.na(deg$fdr)])
+universo <- function(m) para_entrez(deg_mf$id[deg_mf$modelo == m & !is.na(deg_mf$fdr)])
 
 listas$genes    <- lengths(genes_lista)
 listas$mapeados <- lengths(lapply(genes_lista, para_entrez))
-listas$universo <- mapply(function(ct, m) length(universo(ct, m)), listas$contraste, listas$modelo)
+listas$universo <- sapply(listas$modelo, function(m) length(universo(m)))
+
+# Símbolo e correlação com a decídua (nas amostras controle) de cada gene do Entrez
+nome_mf_todos <- setNames(mf_par$gene, mf_par$id)
+simbolo <- setNames(nome_mf_todos[entrez$ENSEMBL], entrez$ENTREZID)
+rho_entrez <- setNames(rho_ctrl[entrez$ENSEMBL], entrez$ENTREZID)
 
 # Executa uma função de ORA em todas as listas e junta os resultados
 rodar_ora <- function(funcao) {
   do.call(rbind, lapply(which(listas$mapeados > 0), function(i) {
-    r <- funcao(para_entrez(genes_lista[[i]]), universo(listas$contraste[i], listas$modelo[i]))
+    r <- funcao(para_entrez(genes_lista[[i]]), universo(listas$modelo[i]))
     if (is.null(r) || nrow(as.data.frame(r)) == 0) return(NULL)
     r <- as.data.frame(r)
-    data.frame(listas[i, c("contraste", "modelo", "criterio", "direcao")],
-               r[, c("ID", "Description", "GeneRatio", "BgRatio", "pvalue", "p.adjust", "geneID", "Count")],
+    membros <- strsplit(r$geneID, "/")
+    r$geneID <- sapply(membros, function(g) paste(simbolo[g], collapse = "/"))
+    # Mediana da correlação dos genes do termo com a decídua
+    r$rho_decidua <- sapply(membros, function(g) median(rho_entrez[g]))
+    data.frame(listas[i, c("modelo", "criterio", "direcao")],
+               r[, c("ID", "Description", "GeneRatio", "BgRatio", "pvalue", "p.adjust", "geneID", "Count", "rho_decidua")],
                row.names = NULL)
   }))
 }
+marcar_ora <- function(x) {
+  x$sig <- x$p.adjust < fdr
+  x$interpretavel <- x$sig & x$Count >= 2
+  x
+}
 
 dominios <- c("BP", "MF", "CC")
-ora_go <- do.call(rbind, lapply(dominios, function(d) {
-  r <- rodar_ora(function(genes, uni) {
-    clusterProfiler::enrichGO(genes, org.Mm.eg.db::org.Mm.eg.db, ont = d, universe = uni,
-                              pvalueCutoff = 1, qvalueCutoff = 1, readable = TRUE)
-  })
-  cbind(dominio = d, r)
-}))
-ora_go$sig <- ora_go$p.adjust < fdr
-ora_go$interpretavel <- ora_go$sig & ora_go$Count >= 2
+ora_go <- marcar_ora(do.call(rbind, lapply(dominios, function(d) {
+  cbind(dominio = d, rodar_ora(function(genes, uni) {
+    clusterProfiler::enrichGO(genes, org.Mm.eg.db::org.Mm.eg.db, ont = d, universe = uni, pvalueCutoff = 1, qvalueCutoff = 1)
+  }))
+})))
 
 # Termos com exatamente os mesmos genes repetem a mesma informação:
 # mostramos o de menor padj e contamos quantos outros ele representa
@@ -1378,36 +1389,35 @@ Usamos a anotação de *Mus musculus* do pacote `org.Mm.eg.db` `r versao_org`, c
 ```{r}
 #| label: tbl-go-listas
 #| echo: false
-#| tbl-cap: "Listas usadas na ORA e termos GO com padj < 0,05. Entre parênteses, os termos com pelo menos dois genes da lista. Traço: nenhum gene mapeado."
+#| tbl-cap: "Listas usadas na ORA (machos vs. fêmeas no estresse) e termos GO com padj < 0,05. Entre parênteses, os termos com pelo menos dois genes da lista."
 
 contar_termos <- function(i, d) {
-  if (listas$mapeados[i] == 0) return("–")
-  x <- merge(ora_go[ora_go$dominio == d, ], listas[i, c("contraste", "modelo", "criterio", "direcao")])
+  x <- merge(ora_go[ora_go$dominio == d, ], listas[i, c("modelo", "criterio", "direcao")])
   paste0(sum(x$sig), " (", sum(x$interpretavel), ")")
 }
 tabela_listas <- data.frame(
-  listas[, c("contraste", "modelo", "criterio", "direcao", "genes", "mapeados")],
+  listas[, c("modelo", "criterio", "direcao", "genes", "mapeados")],
   universo = milhar(listas$universo),
   sapply(dominios, function(d) sapply(seq_len(nrow(listas)), contar_termos, d = d))
 )
-tabela_listas <- tabela_listas[order(factor(tabela_listas$criterio, levels = c("Oficial", "Exploratória"))), ]
-knitr::kable(tabela_listas, row.names = FALSE, align = "llllrrrrrr",
-             col.names = c("Contraste", "Modelo", "Lista", "Direção", "Genes", "Mapeados", "Universo", dominios))
+tabela_listas <- tabela_listas[order(factor(tabela_listas$criterio, levels = criterios)), ]
+knitr::kable(tabela_listas, row.names = FALSE, align = "lllrrrrrr",
+             col.names = c("Modelo", "Lista", "Direção", "Genes", "Mapeados", "Universo", dominios))
 ```
 
-**Listas oficiais.** Nenhum termo reúne dois ou mais DEGs. A @fig-go-oficial mostra os termos de menor padj, todos sustentados por um único gene. Eles descrevem a função conhecida de cada gene e não demonstram enriquecimento.
+**DEGs (lista oficial).** Os `r listas$genes[1]` genes UP e os `r listas$genes[2]` genes DOWN do modelo pareado não têm nenhum termo com padj \< 0,05. No modelo com ajuste, alguns termos passam do corte, mas cada um depende de um único gene, e isso não demonstra enriquecimento. A @fig-go-oficial mostra os termos de menor padj do modelo pareado, para registro.
 
 ```{r}
 #| label: fig-go-oficial
 #| echo: false
-#| fig-cap: "ORA dos DEGs (lista oficial): os três termos GO de menor padj em cada lista e domínio. Todos têm um único gene, indicado entre parênteses, e não devem ser lidos como enriquecimento."
+#| fig-cap: "ORA dos DEGs do modelo pareado: os quatro termos GO de menor padj com pelo menos dois genes, por direção e domínio. Nenhum é significativo (padj < 0,05). Nas listas sem termos com dois genes, nada é mostrado."
 #| fig-width: 10
-#| fig-height: 9
+#| fig-height: 5
 
 abreviar <- function(x, n = 55) ifelse(nchar(x) > n, paste0(substr(x, 1, n - 1), "…"), x)
 dotplot_ora <- function(x) {
   x$razao <- razao(x$GeneRatio)
-  x$lista <- paste(x$contraste, tolower(x$modelo), x$direcao, sep = ", ")
+  x$lista <- paste0(x$direcao, ", ", tolower(x$modelo))
   x <- x[order(x$lista, x$razao, -x$p.adjust), ]
   x$rotulo <- factor(x$rotulo, levels = unique(x$rotulo))
   ggplot(x, aes(razao, rotulo, size = Count, colour = p.adjust)) +
@@ -1422,41 +1432,46 @@ dotplot_ora <- function(x) {
     theme_bioaiq() +
     theme(axis.text.y = element_text(size = 9), strip.text = element_text(size = 10))
 }
+# Os n termos de menor padj em cada grupo
+melhores <- function(x, grupos, n) {
+  x <- x[order(x$p.adjust, -x$Count), ]
+  do.call(rbind, lapply(split(x, x[, grupos], drop = TRUE), head, n = n))
+}
 
-oficial <- sem_repeticao(subset(ora_go, criterio == "Oficial" & sig),
-                         c("contraste", "modelo", "direcao", "dominio", "geneID"))
-oficial <- do.call(rbind, lapply(split(oficial, oficial[, c("contraste", "modelo", "direcao", "dominio")], drop = TRUE),
-                                 head, n = 3))
-oficial$rotulo <- paste0(oficial$dominio, ": ", abreviar(oficial$Description), " (", oficial$geneID, ")")
+oficial <- sem_repeticao(subset(ora_go, criterio == "Oficial" & modelo == "Pareado" & Count >= 2), c("direcao", "dominio", "geneID"))
+oficial <- melhores(oficial, c("direcao", "dominio"), 4)
+oficial$rotulo <- paste0(oficial$dominio, ": ", abreviar(oficial$Description))
 dotplot_ora(oficial)
 ```
 
-**Lista exploratória.** Os termos com pelo menos dois genes estão na @tbl-go-exploratoria e na @fig-go-exploratoria. A tabela completa está em [CSV](resultados/go_ora.csv).
+**Lista exploratória.** Com todos os genes de FDR \< 5%, aparecem termos sustentados por vários genes. A @tbl-go-exploratoria e a @fig-go-exploratoria trazem os principais do modelo pareado, e a tabela completa está em [CSV](resultados/go_ora.csv).
 
 ```{r}
 #| label: tbl-go-exploratoria
 #| echo: false
-#| tbl-cap: "Termos GO com padj < 0,05 e pelo menos dois genes na lista exploratória. Termos com os mesmos genes aparecem uma vez; a última coluna conta os demais."
+#| tbl-cap: "Lista exploratória, modelo pareado: até cinco termos GO de menor padj por direção e domínio. Termos com os mesmos genes aparecem uma vez. ρ com decídua: mediana da correlação de Spearman entre os genes do termo e o escore de decídua, nas 12 amostras controle."
 
-exploratoria <- sem_repeticao(subset(ora_go, criterio == "Exploratória" & interpretavel),
-                              c("contraste", "modelo", "direcao", "dominio", "geneID"))
-exploratoria <- exploratoria[order(exploratoria$contraste, match(exploratoria$modelo, names(modelos)), exploratoria$direcao,
-                                   match(exploratoria$dominio, dominios), exploratoria$p.adjust), ]
-genes_italico <- function(x) paste0("*", gsub("/", "*, *", x), "*")
+exploratoria <- sem_repeticao(subset(ora_go, criterio == "Exploratória" & modelo == "Pareado" & interpretavel), c("direcao", "dominio", "geneID"))
+exploratoria <- melhores(exploratoria, c("direcao", "dominio"), 5)
+exploratoria <- exploratoria[order(exploratoria$direcao == "DOWN", match(exploratoria$dominio, dominios), exploratoria$p.adjust), ]
+# Até oito genes por termo; a lista inteira está no CSV
+genes_italico <- function(x, n = 8) sapply(strsplit(x, "/"), function(g) {
+  paste0("*", paste(head(g, n), collapse = "*, *"), "*", if (length(g) > n) paste0(" (+", length(g) - n, ")"))
+})
 knitr::kable(
-  with(exploratoria, data.frame(contraste, tolower(modelo), direcao, dominio, paste0(Description, " (", ID, ")"),
-                                GeneRatio, BgRatio, cientifico(p.adjust), genes_italico(geneID), outros)),
-  col.names = c("Contraste", "Modelo", "Direção", "Domínio", "Termo", "GeneRatio", "BgRatio", "padj", "Genes", "Outros termos"),
-  row.names = FALSE, align = "lllllrrrlr"
+  with(exploratoria, data.frame(direcao, dominio, paste0(abreviar(Description, 90), " (", ID, ")"),
+                                GeneRatio, BgRatio, cientifico(p.adjust), decimal(rho_decidua, 2), genes_italico(geneID))),
+  col.names = c("Direção", "Domínio", "Termo", "GeneRatio", "BgRatio", "padj", "ρ com decídua", "Genes"),
+  row.names = FALSE, align = "lllrrrrl"
 )
 ```
 
 ```{r}
 #| label: fig-go-exploratoria
 #| echo: false
-#| fig-cap: "ORA da lista exploratória: termos GO com pelo menos dois genes."
+#| fig-cap: "ORA da lista exploratória, modelo pareado: os termos da tabela anterior."
 #| fig-width: 10
-#| fig-height: 7
+#| fig-height: 8
 
 exploratoria$rotulo <- paste0(exploratoria$dominio, ": ", abreviar(exploratoria$Description))
 dotplot_ora(exploratoria)
@@ -1464,12 +1479,12 @@ dotplot_ora(exploratoria)
 
 #### Interpretação dos termos
 
-- **Lipídios, nos machos sem ajuste (DOWN).** O grupo mais coerente reúne termos de metabolismo de ácidos graxos e de fosfolipases A2, sustentados por *Fads2*, *Pla2g4d*, *Pla2g4f*, *Aldh1a3* e *Nme2*. A placenta transfere ácidos graxos da mãe para o feto [@duttaroy2022], o que torna o tema relevante para DOHaD. Porém, os cinco genes têm \|log2FC\| \< 1, *Pla2g4d* e *Pla2g4f* são da mesma família e contam como evidência quase repetida, e o grupo não aparece no modelo com ajuste. É uma hipótese, e não um achado.
-- **MHC de classe I, nos machos com ajuste (DOWN).** Quase todos os termos dependem dos mesmos dois genes, *H2-T23* e *H2-Q2*. Na @tbl-deg-alertas, *H2-Q2* acompanha a ninhada, e essa região do genoma varia muito entre animais. A explicação mais simples é uma diferença genética entre as famílias, e não uma resposta imune ao estresse.
-- **Demais termos.** *Sarcomere* e *dendritic spine*, por exemplo, vêm de genes com várias funções, como *Cryab*, e não descrevem estruturas esperadas na placenta.
-- **Fêmeas.** Nenhum termo tem dois ou mais genes, em nenhuma das listas.
+- **UP nos machos: matriz extracelular, colágeno e lisossomo.** Os termos reúnem metaloproteinases (*Mmp11*, *Mmp14*, *Mmp23*) e enzimas lisossômicas (*Hexa*, *Ctsl*, *Hpse*). Em geral, esses genes aumentam junto com o escore de decídua nas amostras controle, que não entraram no contraste.
+- **DOWN nos machos: desenvolvimento da placenta e transporte.** Aqui estão genes do trofoblasto e do labirinto, a região de trocas entre mãe e feto: *Syna* e *Synb*, que codificam as sincitinas, *Igf2*, *Cdkn1c*, *Esx1* e transportadores de aminoácidos, como *Slc7a5*. A correlação desses genes com a decídua nos controles é negativa, mas fraca (@tbl-go-exploratoria).
+- **As duas direções podem ter a mesma causa.** Se uma amostra tem mais decídua (tecido materno), a fração de labirinto (tecido fetal) diminui, e os genes do labirinto parecem menos expressos. Os machos têm mais decídua em 5 das 6 ninhadas (@fig-decidua-pares). Para os termos UP, essa explicação tem bom apoio nos dados. Para os termos DOWN, ela é plausível, mas a correlação fraca não permite descartar uma diferença entre os sexos.
+- **Com o ajuste pela composição, esses termos desaparecem.** Restam termos de função molecular apoiados em dois ou três genes: transportadores ABC (*Abca3* e *Abcc10*) e enzimas que modificam histonas (*Oga*, *Taf1* e *Suv39h1*). *Taf1* e *Suv39h1* estão no cromossomo X, o que pode refletir a dose do X nas fêmeas. São poucos genes para afirmar mais do que isso.
 
-A ORA não indica, portanto, um processo biológico alterado pelo estresse de forma consistente. A ausência de termos também não prova que não haja alteração, porque as listas são curtas demais para detectá-la.
+Transporte de nutrientes e desenvolvimento do labirinto são temas centrais para DOHaD, e seria tentador concluir que a placenta dos machos responde pior ao estresse. Estes dados não sustentam essa conclusão: os DEGs não têm enriquecimento, os termos vêm da lista exploratória, e o contraste não inclui o grupo controle.
 
 ## Session information
 
