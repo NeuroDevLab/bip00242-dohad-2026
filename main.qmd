@@ -393,6 +393,8 @@ O DESeq2 recebe as contagens brutas e faz a normalização internamente. Um gene
 
 **Mínimo de dois genes.** Com listas muito curtas, um único gene já basta para um termo ter padj \< 0,05. Isso descreve o gene, e não um enriquecimento. Por isso, só interpretamos termos com pelo menos dois genes da lista.
 
+**Vias do KEGG.** O teste é o mesmo da GO, com as mesmas listas, o mesmo universo e o mesmo mínimo de dois genes. As vias são as de camundongo (`mmu`) do KEGG [@kanehisa2025], baixadas no momento do render. Para genes de camundongo, o identificador do KEGG é o próprio Entrez, então não há uma segunda conversão. Só uma parte dos genes tem via anotada, e o universo do teste se limita a eles. O ajuste de Benjamini-Hochberg é feito dentro de cada lista.
+
 ## Results
 
 ### Análise de componentes principais (PCA)
@@ -1485,6 +1487,95 @@ dotplot_ora(exploratoria)
 - **Com o ajuste pela composição, esses termos desaparecem.** Restam termos de função molecular apoiados em dois ou três genes: transportadores ABC (*Abca3* e *Abcc10*) e enzimas que modificam histonas (*Oga*, *Taf1* e *Suv39h1*). *Taf1* e *Suv39h1* estão no cromossomo X, o que pode refletir a dose do X nas fêmeas. São poucos genes para afirmar mais do que isso.
 
 Transporte de nutrientes e desenvolvimento do labirinto são temas centrais para DOHaD, e seria tentador concluir que a placenta dos machos responde pior ao estresse. Estes dados não sustentam essa conclusão: os DEGs não têm enriquecimento, os termos vêm da lista exploratória, e o contraste não inclui o grupo controle.
+
+### Enriquecimento de vias: KEGG
+
+```{r}
+#| label: kegg
+#| echo: false
+#| message: false
+#| warning: false
+
+# Vias de camundongo e a data da base, direto do KEGG
+kegg <- clusterProfiler::download_KEGG("mmu")
+vias_genes <- kegg$KEGGPATHID2EXTID
+vias_nomes <- kegg$KEGGPATHID2NAME
+vias_nomes$to <- sub(" - Mus musculus.*$", "", vias_nomes$to)
+info_kegg <- readLines("https://rest.kegg.jp/info/pathway")
+data_kegg <- sub(".*Last update ", "", grep("Last update", info_kegg, value = TRUE)[1])
+
+ora_kegg <- marcar_ora(rodar_ora(function(genes, uni) {
+  clusterProfiler::enricher(genes, universe = uni, TERM2GENE = vias_genes, TERM2NAME = vias_nomes,
+                            pvalueCutoff = 1, qvalueCutoff = 1)
+}))
+write.csv(ora_kegg[, setdiff(names(ora_kegg), c("sig", "interpretavel"))], "resultados/kegg_ora.csv", row.names = FALSE)
+
+no_kegg <- function(ids) sum(ids %in% vias_genes$to)
+```
+
+A base foi atualizada em `r data_kegg` e tem `r milhar(length(unique(vias_genes$from)))` vias de camundongo com genes anotados. A @tbl-kegg-listas mostra quantos genes de cada lista têm via anotada.
+
+```{r}
+#| label: tbl-kegg-listas
+#| echo: false
+#| tbl-cap: "Mapeamento no KEGG e vias com padj < 0,05. A última coluna conta as vias com pelo menos dois genes da lista."
+
+resumo_kegg <- listas
+resumo_kegg$com_via <- sapply(genes_lista, function(g) no_kegg(para_entrez(g)))
+resumo_kegg$uni_via <- milhar(sapply(resumo_kegg$modelo, function(m) no_kegg(universo(m))))
+contar_vias <- function(coluna) sapply(seq_len(nrow(listas)), function(i) {
+  sum(merge(ora_kegg, listas[i, c("modelo", "criterio", "direcao")])[[coluna]])
+})
+resumo_kegg$vias <- contar_vias("sig")
+resumo_kegg$vias2 <- contar_vias("interpretavel")
+resumo_kegg <- resumo_kegg[order(factor(resumo_kegg$criterio, levels = criterios)), ]
+knitr::kable(
+  resumo_kegg[, c("modelo", "criterio", "direcao", "mapeados", "com_via", "uni_via", "vias", "vias2")],
+  row.names = FALSE, align = "lllrrrrr",
+  col.names = c("Modelo", "Lista", "Direção", "Genes no Entrez", "Com via no KEGG", "Universo com via", "padj < 0,05", "Com 2 genes ou mais")
+)
+```
+
+**DEGs (lista oficial).** Nenhuma via com pelo menos dois DEGs tem padj \< 0,05. A @tbl-kegg mostra as de menor padj, junto com as da lista exploratória, e a @fig-kegg resume as duas listas. A tabela completa está em [CSV](resultados/kegg_ora.csv).
+
+```{r}
+#| label: tbl-kegg
+#| echo: false
+#| tbl-cap: "Vias do KEGG com pelo menos dois genes: as cinco de menor padj em cada lista. ρ com decídua: mediana da correlação de Spearman entre os genes da via e o escore de decídua, nas 12 amostras controle."
+
+vias <- melhores(subset(ora_kegg, Count >= 2), c("criterio", "modelo", "direcao"), 5)
+vias <- vias[order(match(vias$criterio, criterios), vias$modelo, vias$direcao == "DOWN", vias$p.adjust), ]
+knitr::kable(
+  with(vias, data.frame(criterio, modelo, direcao, paste0(Description, " (", ID, ")"),
+                        GeneRatio, BgRatio, decimal(p.adjust, 3), ifelse(sig, "Sim", "Não"), decimal(rho_decidua, 2), genes_italico(geneID))),
+  col.names = c("Lista", "Modelo", "Direção", "Via", "GeneRatio", "BgRatio", "padj", "padj < 0,05", "ρ com decídua", "Genes"),
+  row.names = FALSE, align = "llllrrrlrl"
+)
+```
+
+```{r}
+#| label: fig-kegg
+#| echo: false
+#| fig-cap: "Vias do KEGG da tabela anterior, que indica quais têm padj < 0,05."
+#| fig-width: 10
+#| fig-height: 9
+
+vias_fig <- vias
+vias_fig$rotulo <- abreviar(vias_fig$Description)
+vias_fig$modelo <- paste0(vias_fig$modelo, ", lista ", tolower(vias_fig$criterio))
+dotplot_ora(vias_fig)
+```
+
+#### Discussão das principais vias
+
+- **Vias dos DEGs, logo acima do corte.** *Neuroactive ligand-receptor interaction* e *Renin secretion* têm padj de 0,056 e não são significativas. As duas incluem *Adrb2*, um receptor de adrenalina, e *Edn2*, uma endotelina. Seriam coerentes com o tema do estresse, mas o contraste não compara estresse e controle, então não as interpretamos como resposta ao estresse.
+- ***Other glycan degradation* (UP, exploratória).** São enzimas que quebram açúcares ligados a proteínas, a maior parte nos lisossomos (*Hexa*, *Man2b1*, *Man2b2*, *Aga* e *Engase*). O resultado concorda com os termos lisossômicos da GO, mas não os confirma de forma independente, porque os genes são quase os mesmos. Os genes dessa via acompanham a decídua nos controles.
+- ***Proteoglycans in cancer* (UP, exploratória).** O nome não indica câncer na placenta. A via reúne genes de matriz, adesão e sinalização, como *Tgfb1*, *Itgb3*, *Sdc2*, *Wnt10a* e *Fzd2*. Esses processos fazem parte da remodelação do tecido materno e também combinam com amostras mais ricas em decídua.
+- **Sinalização *Wnt*.** Três DEGs UP pertencem à via (*Wnt10a*, *Fzd2* e *Sfrp5*), mas ela não é significativa após a correção para múltiplos testes. Voltamos a esse grupo na rede do STRING.
+- ***ABC transporters* (DOWN, exploratória, com ajuste).** Depende só de *Abca3* e *Abcc10*. Transportadores ABC ajudam a controlar o que passa entre mãe e feto, o que torna o tema interessante para DOHaD, mas dois genes são pouca evidência.
+- **Genes DOWN no modelo pareado.** Nenhuma via é significativa, embora a GO aponte transporte de aminoácidos. As duas bases organizam os genes de formas diferentes.
+
+O enriquecimento de uma via não mostra que ela esteja ativada ou inibida. Para isso, seria preciso medir proteínas, atividade enzimática ou metabólitos. Aqui, além disso, as vias mais fortes podem refletir a quantidade de decídua nas amostras dos machos.
 
 ## Session information
 

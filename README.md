@@ -25,7 +25,7 @@ A exposição ocorre na mãe, portanto a unidade experimental é a ninhada, e ir
 - [x] Análise de componentes principais (PCA) e interpretação dos componentes
 - [x] Expressão diferencial (DESeq2 e limma-voom) e verificação com rótulos embaralhados
 - [x] Enriquecimento funcional (GO)
-- [ ] Enriquecimento de vias (KEGG)
+- [x] Enriquecimento de vias (KEGG)
 - [ ] Rede de associação entre proteínas (STRING) e genes centrais
 - [ ] Predição de microRNAs reguladores
 
