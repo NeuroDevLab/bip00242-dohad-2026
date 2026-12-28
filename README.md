@@ -27,7 +27,7 @@ A exposição ocorre na mãe, portanto a unidade experimental é a ninhada, e ir
 - [x] Enriquecimento funcional (GO)
 - [x] Enriquecimento de vias (KEGG)
 - [x] Rede de associação entre proteínas (STRING)
-- [ ] Genes centrais da rede (hubs)
+- [x] Genes centrais da rede (hubs)
 - [ ] Predição de microRNAs reguladores
 
 ## Expressão diferencial

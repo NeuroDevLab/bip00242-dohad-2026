@@ -403,6 +403,12 @@ O DESeq2 recebe as contagens brutas e faz a normalização internamente. Um gene
 
 **Associação não é interação física.** Na rede funcional do STRING, uma aresta indica que duas proteínas participam de uma mesma função, e não que elas se ligam. Por isso, consultamos também a rede física, em que o score se refere a proteínas do mesmo complexo.
 
+### Genes centrais da rede (hubs)
+
+Ordenamos os genes pelo grau, que é o número de arestas de cada um com score ≥ 0,7. É a medida mais simples e a mais adequada para redes pequenas e fragmentadas, em que intermediação e proximidade dependem de caminhos que quase não existem. Listamos até dez genes em cada rede, a dos DEGs (principal) e a exploratória, com os empates indicados. O desempate usa o grau com score ≥ 0,4 e, depois, o menor padj.
+
+O grau foi calculado no R, com o igraph. Ele é uma contagem de arestas, então o valor de *Degree* do NetworkAnalyzer ou do cytoHubba, no Cytoscape, para a mesma rede deve ser igual. Os arquivos exportados permitem conferir.
+
 ## Results
 
 ### Análise de componentes principais (PCA)
@@ -1747,26 +1753,30 @@ knitr::kable(
 #| fig-width: 10
 #| fig-height: 9
 
-g_exp <- igraph::graph_from_data_frame(alta[, c("gene_a", "gene_b", "score")], directed = FALSE)
+# Desenho livre, para redes com muitos nós. O rótulo dentro do nó é opcional
+desenhar_livre <- function(a, n, tamanho = 5, dentro = NULL) {
+  g <- igraph::graph_from_data_frame(a[, c("gene_a", "gene_b")], directed = FALSE, vertices = n["gene"])
+  xy <- igraph::layout_components(g, layout = igraph::layout_with_kk)
+  pos <- merge(data.frame(gene = igraph::V(g)$name, x = xy[, 1], y = xy[, 2]), n)
+  de <- match(a$gene_a, pos$gene)
+  para <- match(a$gene_b, pos$gene)
+  linhas <- data.frame(x = pos$x[de], y = pos$y[de], xf = pos$x[para], yf = pos$y[para], score = a$score)
+  figura <- ggplot(pos, aes(x, y)) +
+    geom_segment(data = linhas, aes(xend = xf, yend = yf, linewidth = score), colour = "grey70") +
+    geom_point(aes(fill = log2FC, colour = deg_oficial), shape = 21, size = tamanho, stroke = 1) +
+    ggrepel::geom_text_repel(aes(label = gene), size = 3.5, fontface = "italic", seed = seed_dohad, max.overlaps = Inf, box.padding = 0.45, point.padding = 0.4, point.size = tamanho, min.segment.length = 0.3, segment.colour = "grey60") +
+    escala_log2fc +
+    scale_colour_manual(values = c("TRUE" = "black", "FALSE" = "grey75"), guide = "none") +
+    scale_linewidth_continuous(range = c(0.4, 1.8), limits = c(0.7, 1), breaks = c(0.7, 0.85, 1), labels = function(v) decimal(v, 2)) +
+    labs(fill = "log2FC", linewidth = "Score") +
+    tema_rede
+  if (is.null(dentro)) figura else figura + geom_text(aes(label = .data[[dentro]]), size = 3.2)
+}
+
+g_exp <- igraph::graph_from_data_frame(alta[, c("gene_a", "gene_b")], directed = FALSE)
 grupos_exp <- igraph::components(g_exp)
-maior <- igraph::induced_subgraph(g_exp, grupos_exp$membership == which.max(grupos_exp$csize))
-set.seed(seed_dohad)
-xy <- igraph::layout_with_kk(maior)
-pos_exp <- data.frame(gene = igraph::V(maior)$name, x = xy[, 1], y = xy[, 2])
-pos_exp <- merge(pos_exp, nos)
-a_exp <- alta[alta$gene_a %in% pos_exp$gene, ]
-i_a <- match(a_exp$gene_a, pos_exp$gene)
-i_b <- match(a_exp$gene_b, pos_exp$gene)
-linhas_exp <- data.frame(x = pos_exp$x[i_a], y = pos_exp$y[i_a], xf = pos_exp$x[i_b], yf = pos_exp$y[i_b], score = a_exp$score)
-ggplot(pos_exp, aes(x, y)) +
-  geom_segment(data = linhas_exp, aes(xend = xf, yend = yf, linewidth = score), colour = "grey70") +
-  geom_point(aes(fill = log2FC, colour = deg_oficial), shape = 21, size = 5, stroke = 1) +
-  ggrepel::geom_text_repel(aes(label = gene), size = 3.3, fontface = "italic", seed = seed_dohad, max.overlaps = Inf, box.padding = 0.45, point.padding = 0.4, min.segment.length = 0.3, segment.colour = "grey60") +
-  escala_log2fc +
-  scale_colour_manual(values = c("TRUE" = "black", "FALSE" = "grey75"), guide = "none") +
-  scale_linewidth_continuous(range = c(0.4, 1.8), limits = c(0.7, 1), breaks = c(0.7, 0.85, 1), labels = function(v) decimal(v, 2)) +
-  labs(fill = "log2FC", linewidth = "Score") +
-  tema_rede
+maior <- names(which(grupos_exp$membership == which.max(grupos_exp$csize)))
+desenhar_livre(alta[alta$gene_a %in% maior, ], nos[nos$gene %in% maior, ])
 ```
 
 #### Leitura das redes
@@ -1778,6 +1788,128 @@ ggplot(pos_exp, aes(x, y)) +
 **Associação não é interação física.** O score combinado reúne vários tipos de evidência, e uma aresta não demonstra que duas proteínas se ligam. A coluna Rede física da @tbl-string mostra os pares que o STRING também coloca em um mesmo complexo. Mesmo nesses, o apoio vem de bases curadas e de outros contextos, e não de um experimento na placenta. A rede também não confirma a GO e o KEGG de forma independente, porque parte do mesmo conhecimento.
 
 **Arquivos para o Cytoscape** [@shannon2003]**:** [nós](resultados/string_nos.csv), [arestas](resultados/string_arestas.csv) (todas com score ≥ 0,4, com as colunas `confianca_alta` e `entre_degs`), [rede dos DEGs](resultados/string_rede_degs.graphml) e [rede exploratória](resultados/string_rede_exploratoria.graphml) em GraphML, com score ≥ 0,7. Para repetir a aparência das figuras, mapeie `log2FC` na cor do nó e `score` na espessura da aresta.
+
+### Genes centrais da rede (hubs)
+
+```{r}
+#| label: hubs
+#| echo: false
+#| message: false
+#| warning: false
+
+grau <- function(a) as.vector(table(factor(c(a$gene_a, a$gene_b), levels = nos$gene)))
+nos$grau_deg     <- grau(alta_deg)
+nos$grau_deg_04  <- grau(arestas[arestas$entre_degs, ])
+nos$grau_exp     <- grau(alta)
+nos$grau_exp_04  <- grau(arestas)
+
+# Até dez genes com pelo menos uma aresta. A ordem é o grau; o desempate é o grau com
+# score >= 0,4 e, depois, o menor padj. Os empates no grau ficam indicados na tabela.
+escolher_hubs <- function(g, g04, n = 10) {
+  h <- data.frame(nos, grau = nos[[g]], grau_04 = nos[[g04]])
+  h <- h[h$grau > 0, ]
+  h$posicao <- rank(-h$grau, ties.method = "min")
+  h$empate <- as.vector(table(h$posicao)[as.character(h$posicao)])
+  head(h[order(-h$grau, -h$grau_04, h$fdr), ], n)
+}
+hubs_deg <- escolher_hubs("grau_deg", "grau_deg_04")
+hubs_exp <- escolher_hubs("grau_exp", "grau_exp_04")
+hubs <- rbind(data.frame(rede = "DEGs", hubs_deg), data.frame(rede = "Exploratória", hubs_exp))
+
+# Termos e vias com padj < 0,05 e pelo menos dois genes que incluem cada hub
+enriquecidos <- function(tabela, gene) {
+  x <- tabela[tabela$interpretavel & sapply(strsplit(tabela$geneID, "/"), function(g) gene %in% g), ]
+  unique(x$Description[order(x$p.adjust)])
+}
+# As vias anotadas mais específicas, mesmo sem enriquecimento
+tamanho_via <- table(vias_genes$from)
+vias_anotadas <- function(id) {
+  v <- vias_genes$from[vias_genes$to %in% para_entrez(id)]
+  vias_nomes$to[match(v[order(tamanho_via[v])], vias_nomes$from)]
+}
+resumir <- function(x, n = 2) {
+  if (length(x) == 0) return("–")
+  paste0(paste(head(x, n), collapse = "; "), if (length(x) > n) paste0(" (+", length(x) - n, ")"))
+}
+
+nos_exporta <- cbind(nos_exporta, nos[, c("grau_deg", "grau_exp")])
+write.csv(nos_exporta, "resultados/string_nos.csv", row.names = FALSE)
+write.csv(hubs[, c("rede", "posicao", "empate", "gene", "id", "grau", "grau_04", "log2FC", "fdr", "modelo", "deg_oficial", "rho_decidua")],
+          "resultados/hubs.csv", row.names = FALSE)
+```
+
+```{r}
+#| label: tbl-hubs
+#| echo: false
+#| tbl-cap: "Genes com maior grau em cada rede do STRING (score ≥ 0,7). log2FC e padj são de machos vs. fêmeas no estresse, no modelo pareado. ρ com decídua: correlação de Spearman nas 12 amostras controle."
+
+stopifnot(all(hubs$modelo == "Pareado"))
+knitr::kable(
+  with(hubs, data.frame(rede, paste0(posicao, "º", ifelse(empate > 1, paste0(" (empate de ", empate, ")"), "")),
+                        paste0("*", gene, "*"), grau, grau_04, decimal(log2FC, 2), cientifico(fdr),
+                        ifelse(deg_oficial, "Sim", "Não"), decimal(rho_decidua, 2))),
+  row.names = FALSE, align = "lllrrrrlr",
+  col.names = c("Rede", "Posição", "Gene", "Grau", "Grau (score ≥ 0,4)", "log2FC", "padj", "DEG", "ρ com decídua")
+)
+```
+
+**A rede dos DEGs não tem um hub de fato.** Só `r nrow(hubs_deg)` genes têm alguma aresta (@tbl-hubs), e o maior grau é `r max(hubs_deg$grau)`, com `r sum(hubs_deg$grau == max(hubs_deg$grau))` genes empatados: `r italico(hubs_deg$gene[hubs_deg$grau == max(hubs_deg$grau)])`.
+
+**Na rede exploratória**, *`r hubs_exp$gene[1]`* fica em primeiro, com `r hubs_exp$grau[1]` arestas. O décimo lugar cai em um empate de `r tail(hubs_exp$empate, 1)` genes com grau `r tail(hubs_exp$grau, 1)`. Para não passar de dez, escolhemos os que têm mais arestas com score ≥ 0,4.
+
+```{r}
+#| label: fig-hubs
+#| echo: false
+#| fig-cap: "Sub-rede dos dez hubs da rede exploratória e dos hubs da rede dos DEGs, com score ≥ 0,7. A cor mostra o log2FC, com a escala limitada a ±2; a espessura, o score. O número dentro do nó é o grau na rede exploratória. Contorno preto: DEGs. Os genes soltos se ligam a outros que não são hubs."
+#| fig-width: 10
+#| fig-height: 6.5
+
+genes_hub <- unique(hubs$gene)
+desenhar_livre(alta[alta$gene_a %in% genes_hub & alta$gene_b %in% genes_hub, ], nos[nos$gene %in% genes_hub, ], tamanho = 8, dentro = "grau_exp")
+```
+
+```{r}
+#| label: tbl-hubs-funcao
+#| echo: false
+#| tbl-cap: "Função e anotação dos hubs. Os termos GO e as vias enriquecidas têm padj < 0,05 e pelo menos dois genes, e vêm todos da lista exploratória. As vias anotadas são as mais específicas do KEGG que contêm o gene, com ou sem enriquecimento. O número entre parênteses conta os demais."
+
+funcao <- c(
+  Wnt10a = "Ligante da via Wnt",
+  Fzd2 = "Receptor da via Wnt",
+  Sfrp5 = "Proteína secretada que modula a via Wnt",
+  Itgb7 = "Integrina beta 7: adesão de leucócitos",
+  Itgbl1 = "Proteína secretada parecida com integrinas beta",
+  Cdh1 = "E-caderina: adesão entre células epiteliais, como as do trofoblasto",
+  Igf2 = "Fator de crescimento do feto e da placenta, com imprinting",
+  Tgfb1 = "Fator de crescimento TGF-β1: matriz extracelular e resposta imune",
+  Dhcr24 = "Redutase da síntese de colesterol",
+  Fgfr1 = "Receptor de fatores de crescimento de fibroblastos",
+  Fth1 = "Cadeia pesada da ferritina: reserva de ferro",
+  Ggt1 = "Gama-glutamiltransferase: metabolismo da glutationa",
+  Itgb3 = "Integrina beta 3: adesão celular",
+  Itgb5 = "Integrina beta 5: adesão celular",
+  Mest = "Gene com imprinting, ligado ao crescimento do embrião"
+)
+unicos <- hubs[!duplicated(hubs$gene), ]
+stopifnot(all(unicos$gene %in% names(funcao)))
+knitr::kable(
+  data.frame(paste0("*", unicos$gene, "*"), funcao[unicos$gene],
+             sapply(unicos$gene, function(g) resumir(enriquecidos(ora_go, g))),
+             sapply(unicos$gene, function(g) resumir(enriquecidos(ora_kegg, g))),
+             sapply(unicos$id, function(i) resumir(vias_anotadas(i)))),
+  row.names = FALSE,
+  col.names = c("Gene", "Função", "Termos GO enriquecidos", "Vias KEGG enriquecidas", "Vias KEGG anotadas")
+)
+```
+
+#### Interpretação biológica
+
+- **Via *Wnt* (*Wnt10a*, *Fzd2* e *Sfrp5*, DEGs mais expressos nos machos).** Essa via participa da implantação, da decidualização e da diferenciação da placenta [@sonderegger2010]. É o grupo mais coerente entre os DEGs. Como a decidualização é um processo materno, a diferença pode vir do tecido da mãe, e não do feto. *Fzd2* e *Sfrp5* acompanham a decídua nos controles, mas *Wnt10a*, pouco expresso, não (@tbl-hubs).
+- ***Igf2* e *Mest* (menos expressos nos machos).** Camundongos sem a forma placentária de *Igf2* têm placenta e feto menores [@constancia2002]. Aqui, a diferença é pequena (log2FC de `r decimal(nos$log2FC[nos$gene == "Igf2"], 2)` em *Igf2*, ou cerca de `r round(100 * (1 - 2^nos$log2FC[nos$gene == "Igf2"]))`% a menos) e não aparece no modelo com ajuste.
+- ***Cdh1* (menos expresso nos machos).** É o único hub com FDR \< 5% nos dois modelos e na mesma direção, mas também com efeito pequeno (log2FC de `r decimal(nos$log2FC[nos$gene == "Cdh1"], 2)`). A E-caderina é típica de células epiteliais, então o resultado também pode indicar uma proporção menor de trofoblasto.
+- **Integrinas e *Tgfb1* (mais expressos nos machos).** Participam da adesão à matriz extracelular, o mesmo tema dos termos GO dos genes UP.
+
+**O que o grau não mostra.** O grau conta associações já conhecidas entre proteínas, e genes muito estudados, como *Tgfb1* e *Cdh1*, tendem a ter mais arestas. Centralidade não comprova função causal. A coluna com a correlação com a decídua lembra que parte destes genes pode refletir a composição das amostras.
 
 ## Session information
 
