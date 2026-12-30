@@ -1,0 +1,3 @@
+# Only the package list is needed to build the image
+*
+!includes/packages.R

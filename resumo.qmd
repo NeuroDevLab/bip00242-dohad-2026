@@ -53,10 +53,10 @@ multiMiR e Cytoscape) têm o resultado salvo em CSV no repositório, de modo que
 a renderização não depende de serviço online nem muda quando as bases são
 atualizadas.
 
-Reprodutibilidade e publicação. A execução acontece em uma imagem Docker com
-as versões de R, Quarto e pacotes fixadas. A definição dessa imagem é mantida
-fora deste repositório; as versões efetivas ficam registradas na seção Session
-information do relatório. A análise é
+Reprodutibilidade e publicação. A execução acontece em uma imagem Docker que
+fixa o R, o Quarto e os pacotes de CRAN e Bioconductor em um snapshot datado.
+A definição dessa imagem é mantida fora deste repositório; as versões efetivas
+ficam registradas na seção Session information do relatório. A análise é
 reprodutível a partir do código deste repositório, que é público e está no
 GitHub. A publicação é automática: a cada push na branch main, o GitHub
 Actions renderiza o relatório e este resumo e publica o resultado no GitHub
@@ -165,7 +165,7 @@ A placenta ocupa uma posição central nessa hipótese: é a interface entre mã
 
 Um conjunto como esse traz um desafio metodológico típico da área. Como a exposição ocorre na mãe, a unidade experimental é a ninhada, e irmãos não são réplicas independentes. Além disso, a placenta de camundongo é um tecido composto: a amostra pode incluir decídua, de origem materna, e membranas fetais vizinhas, em proporções que variam com a dissecção.
 
-**Pergunta e hipótese.** Quais genes têm expressão diferente entre as placentas de irmãos e irmãs expostos ao mesmo estresse materno? Nossa hipótese era que essa diferença fosse além dos genes dos cromossomos sexuais e incluísse genes ligados à função da placenta, o que seria coerente com os efeitos específicos de cada sexo descritos no estudo original.
+**Pergunta.** Quais genes têm expressão diferente entre as placentas de irmãos e irmãs expostos ao mesmo estresse materno? E essa diferença vai além dos genes dos cromossomos sexuais, alcançando genes ligados à função da placenta, como seria coerente com os efeitos específicos de cada sexo descritos no estudo original?
 
 ## Objetivo
 
@@ -187,7 +187,7 @@ Reanalisar os dados de RNA-Seq do GSE287771 no contraste machos × fêmeas dentr
 
 **MicroRNAs.** Partimos dos hubs das duas redes e dos DEGs do modelo com ajuste. As previsões vêm do TargetScan `r versao_base("TargetScan")` [@agarwal2015; @mcgeary2019], pelo pacote multiMiR [@ru2014]: um par é candidato com score context++ ≤ −0,2 e sítio conservado ou confirmação do miRDB `r versao_base("miRDB")` [@chen2020] com score ≥ 80. A evidência prévia vem do miRTarBase `r versao_base("miRTarBase")` [@huang2022]; para cada par com ensaio direto, lemos o resumo do artigo citado no PubMed para conferir se ele trata daquele microRNA e daquele gene.
 
-**Reprodutibilidade.** Todo o código está em um documento Quarto que baixa os dados, refaz a análise e gera as figuras e tabelas. O ambiente é uma imagem Docker com as versões fixadas, listadas ao final do relatório.
+**Reprodutibilidade.** Todo o código está em um documento Quarto que baixa os dados, refaz a análise e gera as figuras e tabelas. O ambiente é uma imagem Docker que fixa as versões em um snapshot datado, listadas ao final do relatório.
 
 ## Resultados
 
@@ -286,7 +286,7 @@ O candidato com melhor apoio é o par miR-141/200a e *Igf2*: os dois microRNAs r
 
 ## Discussão
 
-**A hipótese não foi confirmada.** Esperávamos diferenças entre os sexos em genes da função placentária, além dos cromossomos sexuais. Encontramos uma lista de `r n_par[["DEG"]]` genes que, à primeira vista, sustentaria essa leitura: ela inclui matriz extracelular, via *Wnt* e genes do labirinto. Três evidências convergentes, porém, mostram que a maior parte dessa lista acompanha a quantidade de decídua amostrada, e não o sexo do feto: a composição do tecido domina os componentes principais; os machos têm mais decídua em quase todas as ninhadas e os DEGs se correlacionam com esse escore em amostras independentes; e o ajuste pela composição reduz a lista a `r n_aju[["DEG"]]` genes, sem nenhum em comum. O teste de troca de rótulos fecha o argumento, porque o arranjo que mais produz genes significativos é o que melhor separa as amostras pela decídua.
+**A resposta não se sustenta.** Encontramos uma lista de `r n_par[["DEG"]]` genes que, à primeira vista, indicaria diferenças entre os sexos em genes da função placentária, além dos cromossomos sexuais: ela inclui matriz extracelular, via *Wnt* e genes do labirinto. Três evidências convergentes, porém, mostram que a maior parte dessa lista acompanha a quantidade de decídua amostrada, e não o sexo do feto: a composição do tecido domina os componentes principais; os machos têm mais decídua em quase todas as ninhadas e os DEGs se correlacionam com esse escore em amostras independentes; e o ajuste pela composição reduz a lista a `r n_aju[["DEG"]]` genes, sem nenhum em comum. O teste de troca de rótulos fecha o argumento, porque o arranjo que mais produz genes significativos é o que melhor separa as amostras pela decídua.
 
 Isso não prova que não haja diferença entre os sexos. Sexo e decídua estão parcialmente confundidos neste conjunto, e com 6 pares não é possível separá-los. O comportamento esperado de *Eif2s3x* e *Kdm5c* mostra que diferenças reais existem e podem ficar abaixo do corte de log2FC adotado.
 
