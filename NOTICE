@@ -1,0 +1,14 @@
+Copyright 2026 BioAIQ LTDA
+
+Este produto inclui software desenvolvido por BioAIQ LTDA (https://bioaiq.com/).
+
+O código deste repositório é licenciado sob a Apache License 2.0; veja o
+arquivo LICENSE.
+
+O texto e as figuras do relatório (main.qmd) e do resumo expandido
+(resumo.qmd) não são software e seguem licença distinta: Creative Commons
+Attribution 4.0 International (CC BY 4.0), no arquivo LICENSE-CC-BY-4.0.txt.
+A atribuição é devida a BioAIQ LTDA.
+
+Os dados de expressão são do estudo GSE287771, obtidos do NCBI GEO e não
+redistribuídos aqui: o código os baixa na execução.

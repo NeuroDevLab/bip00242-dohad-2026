@@ -9,8 +9,10 @@ data/processed/
 resultados/
 .quarto/
 
-# Runtime mantido fora deste repositório
-docker/
+# Runtime e infraestrutura mantidos fora deste repositório público
+tofu/.terraform/
+tf.sh
+tf-run.sh
 
 main.html
 resumo.pdf

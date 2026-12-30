@@ -86,7 +86,7 @@ A hipótese das Origens Desenvolvimentistas da Saúde e da Doença (DOHaD, do in
 
 Neste trabalho, usamos esse conjunto de dados para validar, na prática, os conteúdos da disciplina de Bioinformática para DOHaD. O estudo é adequado a esse objetivo porque reúne uma exposição materna bem definida, um tecido central para a interface entre mãe e feto e um delineamento que permite avaliar diferenças entre os sexos. Ele também traz um desafio típico da área: como a exposição ocorre na mãe, a unidade experimental é a ninhada, e irmãos não podem ser tratados como réplicas independentes. A partir de dados públicos, percorremos as etapas de obtenção dos arquivos, validação das matrizes de contagem e de TPM, conferência dos metadados e definição da estratégia estatística, com código aberto e reprodutível.
 
-**Pergunta e hipótese.** O contraste do nosso grupo é machos × fêmeas no grupo estresse: quais genes têm expressão diferente entre as placentas de irmãos e irmãs expostos ao mesmo estresse materno? Nossa hipótese é que essa diferença vai além dos genes dos cromossomos sexuais e inclui genes ligados à função da placenta, o que seria coerente com os efeitos específicos de cada sexo descritos no estudo original [@maurer2025].
+**Pergunta.** O contraste do nosso grupo é machos × fêmeas no grupo estresse: quais genes têm expressão diferente entre as placentas de irmãos e irmãs expostos ao mesmo estresse materno? E essa diferença vai além dos genes dos cromossomos sexuais, alcançando genes ligados à função da placenta, como seria coerente com os efeitos específicos de cada sexo descritos no estudo original [@maurer2025]?
 
 ## Data
 

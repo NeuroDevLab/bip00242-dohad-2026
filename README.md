@@ -117,6 +117,28 @@ A cada push na branch `main`, o workflow renderiza o relatório e o publica no G
 - Eduarda Colchete, UFRGS
 - Lincolm Aguiar, UFRGS ([ORCID](https://orcid.org/0000-0003-3750-7019))
 
+## Licenciamento
+
+Duas licenças, porque código e texto são coisas diferentes.
+
+**Código** — `includes/` e os chunks de R dos documentos — sob **Apache-2.0**
+([LICENSE](LICENSE)), copyright 2026 BioAIQ LTDA, conforme o [NOTICE](NOTICE).
+É permissiva e acrescenta concessão explícita de patente. Os descritores de
+infraestrutura (`tofu/`, `docker/`) seguem a mesma licença, mas são mantidos
+fora deste repositório.
+
+**Texto e figuras** do relatório e do resumo expandido sob **CC BY 4.0**
+([LICENSE-CC-BY-4.0.txt](LICENSE-CC-BY-4.0.txt)), com atribuição a BioAIQ LTDA.
+Licenças de software não foram escritas para prosa; CC BY é o instrumento usual
+no meio acadêmico.
+
+**Dados**: GSE287771, do NCBI GEO, não redistribuídos aqui — o código os baixa
+na execução. O estudo original deve ser citado.
+
+**A imagem Docker do ambiente** não recebe nenhuma das duas: ela empacota o R
+(GPL), a base Ubuntu e centenas de pacotes sob licenças próprias. Seu rótulo
+OCI declara `NOASSERTION`, a convenção SPDX para licença não declarada.
+
 ## Referência dos dados
 
 Ao usar os dados, cite o estudo original:
