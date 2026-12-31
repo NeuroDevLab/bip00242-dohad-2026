@@ -122,11 +122,11 @@ A cada push na branch `main`, o workflow renderiza o relatório e o publica no G
 Duas licenças, porque código e texto são coisas diferentes.
 
 **Código** — `includes/` e os chunks de R dos documentos — sob **Apache-2.0**
-([LICENSE](LICENSE)), copyright 2026 BioAIQ LTDA, conforme o [NOTICE](NOTICE).
+([LICENSE](LICENSE)), copyright 2026 [BioAIQ LTDA](https://bioaiq.com/), conforme o [NOTICE](NOTICE).
 É permissiva e acrescenta concessão explícita de patente.
 
 **Texto e figuras** do relatório e do resumo expandido sob **CC BY 4.0**
-([LICENSE-CC-BY-4.0.txt](LICENSE-CC-BY-4.0.txt)), com atribuição a BioAIQ LTDA.
+([LICENSE-CC-BY-4.0.txt](LICENSE-CC-BY-4.0.txt)), com atribuição a [BioAIQ LTDA](https://bioaiq.com/).
 Licenças de software não foram escritas para prosa; CC BY é o instrumento usual
 no meio acadêmico.
 
