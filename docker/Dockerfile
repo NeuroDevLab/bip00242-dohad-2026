@@ -8,7 +8,7 @@
 # includes/packages.R do contexto de build (os runners do GitHub são amd64):
 #
 #   docker build --platform linux/amd64 \
-#     -f tofu/docker/Dockerfile \
+#     -f docker/Dockerfile \
 #     -t ghcr.io/bioaiq/quarto-r-runtime:1.1.0 .
 #
 # É esta a imagem que o workflow do GitHub baixa.
