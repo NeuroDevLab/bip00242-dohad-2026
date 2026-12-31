@@ -123,9 +123,7 @@ Duas licenças, porque código e texto são coisas diferentes.
 
 **Código** — `includes/` e os chunks de R dos documentos — sob **Apache-2.0**
 ([LICENSE](LICENSE)), copyright 2026 BioAIQ LTDA, conforme o [NOTICE](NOTICE).
-É permissiva e acrescenta concessão explícita de patente. Os descritores de
-infraestrutura (`tofu/`, `docker/`) seguem a mesma licença, mas são mantidos
-fora deste repositório.
+É permissiva e acrescenta concessão explícita de patente.
 
 **Texto e figuras** do relatório e do resumo expandido sob **CC BY 4.0**
 ([LICENSE-CC-BY-4.0.txt](LICENSE-CC-BY-4.0.txt)), com atribuição a BioAIQ LTDA.
